@@ -91,6 +91,15 @@ test("media resource accepts a Windows-style library path", async () => {
   }
 });
 
+test("proxy route rejects restricted targets without returning 501", async () => {
+  const token = await jwt.generateJwt({ name: "test-user" });
+  const remote = encodeURIComponent("http://127.0.0.1/private");
+  const response = await app.request(`/proxy?remote=${remote}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(response.status, 400);
+});
+
 test("rescan is not accepted when scanner configuration is missing", async () => {
   const originalMusicPath = process.env.MUSICPATH;
   const originalMusicDb = process.env.MUSICDB;

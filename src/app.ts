@@ -23,6 +23,7 @@ import createLogger from "./modules/logger.ts";
 import { createMediaResource, consumeMediaToken, readFileRange } from "./modules/mediaTokens.ts";
 import { registerSseClient, writeSse } from "./modules/sseClients.ts";
 import { getLibraryScanProgress, startLibraryScan } from "./modules/libraryScan.ts";
+import { fetchPublicResource, ProxyError } from "./modules/proxy.ts";
 import { UnsupportedOperationError } from "./domain/errors.ts";
 
 export const app = new Hono();
@@ -173,8 +174,34 @@ app.get("/image", (c) => {
 });
 
 app.post("/image", protectedRoute(async (c) => c.body(null, 501)));
-app.get("/proxy", protectedRoute(async (c) => c.body(null, 501)));
+app.get("/proxy", protectedRoute(async (c) => {
+  const remote = c.req.query("remote");
+  if (!remote) return c.body(null, 400);
+
+  try {
+    const result = await fetchPublicResource(remote);
+    return c.body(new Uint8Array(result.body), 200, {
+      "Content-Type": result.contentType,
+      "Content-Length": String(result.body.length),
+      "X-Content-Type-Options": "nosniff",
+    });
+  } catch (error) {
+    const status = error instanceof ProxyError ? error.statusCode : 502;
+    logger.warn(
+      `Proxy request to ${safeProxyHost(remote)} failed: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return c.body(null, status as 400 | 413 | 415 | 502);
+  }
+}));
 app.get("/version", (c) => c.json({ version: pkg.version }));
+
+function safeProxyHost(remote: string): string {
+  try {
+    return new URL(remote).hostname;
+  } catch {
+    return "invalid target";
+  }
+}
 
 const playbackStub = () => async (c: Context) => c.json({ error: { code: "UNSUPPORTED_OPERATION", message: "DLNA playback is not implemented" } }, 501);
 app.get("/api/playback/targets", protectedRoute(playbackStub()));
