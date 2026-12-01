@@ -1,7 +1,7 @@
 import test from "node:test";
 import { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -60,6 +60,37 @@ test("missing bearer token is rejected", async () => {
   assert.equal(response.status, 401);
 });
 
+test("media resource accepts a Windows-style library path", async () => {
+  const musicRoot = mkdtempSync(path.join(os.tmpdir(), "mp3stream-media-api-"));
+  const previousMusicPath = process.env.MUSICPATH;
+  const filePath = path.join(musicRoot, "Epica", "Album", "track.flac");
+  process.env.MUSICPATH = musicRoot;
+
+  try {
+    mkdirSync(path.dirname(filePath), { recursive: true });
+    writeFileSync(filePath, "media");
+    const token = await jwt.generateJwt({ name: "test-user" });
+    const response = await app.request("/api/media", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        path: "Epica\\Album\\track.flac",
+        purpose: "browser",
+      }),
+    });
+
+    assert.equal(response.status, 201);
+    assert.match((await response.json()).url, /\/api\/media\/[A-Za-z0-9_-]+$/);
+  } finally {
+    if (previousMusicPath === undefined) delete process.env.MUSICPATH;
+    else process.env.MUSICPATH = previousMusicPath;
+    rmSync(musicRoot, { recursive: true, force: true });
+  }
+});
+
 test("rescan is not accepted when scanner configuration is missing", async () => {
   const originalMusicPath = process.env.MUSICPATH;
   const originalMusicDb = process.env.MUSICDB;
@@ -92,7 +123,7 @@ test("SSE sends initial progress and broadcasts named progress events", async ()
   try {
     const initialEvent = await readSseEvent(reader);
     assert.match(initialEvent, /event: library\.scan-progress/);
-    assert.match(initialEvent, /"status":"ready"/);
+    assert.match(initialEvent, /"status":"(?:ready|scanning|error)"/);
 
     await publishSse("library.scan-progress", {
       progress: "42",

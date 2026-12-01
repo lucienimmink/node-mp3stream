@@ -107,6 +107,9 @@ app.post(
         expiresAt: resource.expiresAt.toISOString(),
       }, 201);
     } catch (error) {
+      if (error instanceof Error && error.message === "INVALID_PATH") {
+        return c.json({ error: { code: "INVALID_REQUEST", message: "Media path must be relative to MUSICPATH" } }, 400);
+      }
       if (error instanceof Error && error.message === "NOT_FOUND") {
         return c.json({ error: { code: "MEDIA_NOT_FOUND", message: "Media resource not found" } }, 404);
       }

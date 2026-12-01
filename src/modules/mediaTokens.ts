@@ -19,13 +19,17 @@ export function isWithin(root: string, target: string): boolean {
 }
 
 export async function createMediaResource(requestPath: string): Promise<MediaResource> {
-  if (!requestPath || requestPath.length > 4096 || requestPath.includes("\0") || requestPath.includes("\\")) {
+  if (!requestPath || requestPath.length > 4096 || requestPath.includes("\0")) {
+    throw new Error("INVALID_PATH");
+  }
+  const normalizedRequestPath = requestPath.replace(/\\/g, "/");
+  if (normalizedRequestPath.startsWith("//") || /^[A-Za-z]:/.test(normalizedRequestPath)) {
     throw new Error("INVALID_PATH");
   }
   const musicRoot = process.env.MUSICPATH;
   if (!musicRoot) throw new Error("CONFIGURATION_ERROR");
   const root = path.resolve(musicRoot);
-  const requested = path.resolve(root, requestPath.replace(/^\/+/, ""));
+  const requested = path.resolve(root, normalizedRequestPath.replace(/^\/+/, ""));
   const realRoot = await realpath(root);
   let realFile: string;
   try {
