@@ -1,6 +1,6 @@
 # Node MP3-Stream
 
-A simple mp3 streamer/webserver written in JavaScript with Hono. All you need to run is [Node.js](https://nodejs.org/en/).
+A simple mp3 streamer/webserver written in TypeScript with Hono. Run the server with [Node.js](https://nodejs.org/en/). Library scanning also requires Python 3 and the `mutagen` Python package (`python -m pip install mutagen`); the Docker image installs these scanner requirements.
 To play music please browse to [JSMusicDB](https://www.jsmusicdb.com) and provide credentials as you setup using the instructions below.
 
 ## Install

@@ -5,6 +5,7 @@ RUN npm install --global pnpm@12.16.1
 RUN apk update \
     && apk add sqlite \
     && apk add python3 \
+    && apk add py3-mutagen \
     && apk add socat \
     && ln -sf python3 /usr/bin/python
 

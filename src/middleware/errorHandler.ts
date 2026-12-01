@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import createLogger from "../modules/logger.ts";
 import {
   AuthenticationRequiredError,
   InvalidRequestError,
@@ -10,6 +11,8 @@ import {
   InvalidPositionError,
   CommandTimeoutError,
 } from "../domain/errors.ts";
+
+const logger = createLogger("errorHandler");
 
 export function errorResponse(error: unknown, c: Context) {
   if (error instanceof AuthenticationRequiredError) {
@@ -36,6 +39,8 @@ export function errorResponse(error: unknown, c: Context) {
   if (error instanceof CommandTimeoutError) {
     return c.json({ error: { code: "COMMAND_TIMEOUT", message: "Playback command timed out" } }, 504);
   }
-  console.error(error);
+  logger.error(
+    error instanceof Error ? error.stack ?? error.message : String(error)
+  );
   return c.json({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } }, 500);
 }

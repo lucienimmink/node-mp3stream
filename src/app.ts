@@ -19,11 +19,14 @@ import { doKeysExist, generateKeys, crypto, cryptoAlgorithm } from "./modules/cr
 import { generateJwt, getJwtSecret } from "./modules/jwt.ts";
 import { issueRefreshToken, rotateRefreshToken } from "./modules/refreshTokens.ts";
 import { checkUser } from "./modules/db.ts";
+import createLogger from "./modules/logger.ts";
 import { createMediaResource, consumeMediaToken, readFileRange } from "./modules/mediaTokens.ts";
-import { registerSseClient, publishSse } from "./modules/sseClients.ts";
+import { registerSseClient, writeSse } from "./modules/sseClients.ts";
+import { getLibraryScanProgress, startLibraryScan } from "./modules/libraryScan.ts";
 import { UnsupportedOperationError } from "./domain/errors.ts";
 
 export const app = new Hono();
+const logger = createLogger("app");
 
 app.use("*", rejectLegacyJwt);
 app.use("*", cors);
@@ -71,13 +74,20 @@ app.get("/login", protectedRoute(async (c) => c.json({ success: true }, 200)));
 app.get("/public-key", (c) => c.json(JSON.parse(fs.readFileSync("./.public-key.json", "utf8"))));
 
 app.get("/progress", protectedRoute(async (c) => {
-  const progressFile = "./public/data/progress.txt";
-  if (!fs.existsSync(progressFile)) return c.json({ status: "ready" });
-  const value = fs.readFileSync(progressFile, "utf8").trim();
-  return c.json({ progress: value, status: value === "100" ? "ready" : "scanning" });
+  return c.json(getLibraryScanProgress());
 }));
 
-app.post("/rescan", protectedRoute(async (c) => c.body(null, 202)));
+app.post("/rescan", protectedRoute(async (c) => {
+  try {
+    await startLibraryScan();
+    return c.body(null, 202);
+  } catch (error) {
+    logger.error(
+      `Unable to start music library scan: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return c.body(null, 500);
+  }
+}));
 
 app.post(
   "/api/media",
@@ -141,7 +151,7 @@ app.get("/stream", protectedRoute(async (c) =>
   streamSSE(c, async (stream) => {
     const unregister = registerSseClient(stream);
     try {
-      await stream.writeSSE({ event: "library.scan-progress", data: JSON.stringify({ eventId: "0", timestamp: new Date().toISOString(), data: { progress: 0, status: "ready" } }) });
+      await writeSse(stream, "library.scan-progress", getLibraryScanProgress());
       await new Promise<void>((resolve) => stream.onAbort(() => resolve()));
     } finally {
       unregister();
@@ -182,9 +192,28 @@ export const startup = () => {
   const port = Number(process.env.PORT || 16882);
   if (!doKeysExist()) void generateKeys();
   if (process.env.USESSL === "true") {
-    serve({ fetch: app.fetch, port, createServer: https.createServer, serverOptions: { key: fs.readFileSync(process.env.SSLKEY ?? "", "utf8"), cert: fs.readFileSync(process.env.SSLCERT ?? "", "utf8") } }, (address) => console.log(`node mp3stream ${pkg.version} is running with HTTPS on port ${address.port}`));
+    serve(
+      {
+        fetch: app.fetch,
+        port,
+        createServer: https.createServer,
+        serverOptions: {
+          key: fs.readFileSync(process.env.SSLKEY ?? "", "utf8"),
+          cert: fs.readFileSync(process.env.SSLCERT ?? "", "utf8"),
+        },
+      },
+      (address) => {
+        logger.info(
+          `node mp3stream ${pkg.version} is set-up and running in HTTPS mode on port ${address.port}`
+        );
+      }
+    );
   } else {
-    serve({ fetch: app.fetch, port }, (address) => console.log(`node mp3stream ${pkg.version} is running with HTTP on port ${address.port}`));
+    serve({ fetch: app.fetch, port }, (address) => {
+      logger.info(
+        `node mp3stream ${pkg.version} is set-up and running in HTTP mode on port ${address.port}`
+      );
+    });
   }
 };
 

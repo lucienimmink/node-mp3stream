@@ -2,16 +2,41 @@ import test from "node:test";
 import { after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 
 const refreshStoreDirectory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-refresh-api-"));
 process.env.REFRESH_TOKEN_DB = path.join(refreshStoreDirectory, "tokens.db");
-const [{ app }, refreshTokens, jwt] = await Promise.all([
+const [{ app }, refreshTokens, jwt, libraryScan] = await Promise.all([
   import("../../src/app.ts"),
   import("../../src/modules/refreshTokens.ts"),
   import("../../src/modules/jwt.ts"),
+  import("../../src/modules/libraryScan.ts"),
 ]);
+const { publishSse } = await import("../../src/modules/sseClients.ts");
+
+async function readSseEvent(
+  reader: ReadableStreamDefaultReader<Uint8Array>
+): Promise<string> {
+  const decoder = new TextDecoder();
+  let event = "";
+  while (!event.includes("\n\n")) {
+    let timer: NodeJS.Timeout;
+    const result = await Promise.race([
+      reader.read(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("Timed out waiting for an SSE event")),
+          3000
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (result.done) throw new Error("SSE stream closed before sending an event");
+    event += decoder.decode(result.value, { stream: true });
+  }
+  return event;
+}
 
 after(() => {
   refreshTokens.closeRefreshTokenStore();
@@ -22,7 +47,7 @@ after(() => {
 test("version is public", async () => {
   const response = await app.request("/version");
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).version, "5.11.0");
+  assert.equal((await response.json()).version, "6.0.0");
 });
 
 test("legacy jwt query parameter is rejected", async () => {
@@ -33,6 +58,85 @@ test("legacy jwt query parameter is rejected", async () => {
 test("missing bearer token is rejected", async () => {
   const response = await app.request("/login");
   assert.equal(response.status, 401);
+});
+
+test("rescan is not accepted when scanner configuration is missing", async () => {
+  const originalMusicPath = process.env.MUSICPATH;
+  const originalMusicDb = process.env.MUSICDB;
+  delete process.env.MUSICPATH;
+  delete process.env.MUSICDB;
+  try {
+    const token = await jwt.generateJwt({ name: "test-user" });
+    const response = await app.request("/rescan", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 500);
+  } finally {
+    if (originalMusicPath === undefined) delete process.env.MUSICPATH;
+    else process.env.MUSICPATH = originalMusicPath;
+    if (originalMusicDb === undefined) delete process.env.MUSICDB;
+    else process.env.MUSICDB = originalMusicDb;
+  }
+});
+
+test("SSE sends initial progress and broadcasts named progress events", async () => {
+  const token = await jwt.generateJwt({ name: "test-user" });
+  const response = await app.request("/stream", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(response.status, 200);
+  assert.ok(response.body);
+
+  const reader = response.body.getReader();
+  try {
+    const initialEvent = await readSseEvent(reader);
+    assert.match(initialEvent, /event: library\.scan-progress/);
+    assert.match(initialEvent, /"status":"ready"/);
+
+    await publishSse("library.scan-progress", {
+      progress: "42",
+      status: "scanning",
+    });
+    const progressEvent = await readSseEvent(reader);
+    assert.match(progressEvent, /event: library\.scan-progress/);
+    assert.match(progressEvent, /"progress":"42"/);
+    assert.match(progressEvent, /"eventId":"\d+"/);
+
+    const scanDirectory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-sse-scan-"));
+    const previousMusicPath = process.env.MUSICPATH;
+    const previousMusicDb = process.env.MUSICDB;
+    process.env.MUSICPATH = path.join(scanDirectory, "music");
+    process.env.MUSICDB = path.join(scanDirectory, "database");
+    const fakeScanner = `
+      const fs = require("node:fs");
+      const path = require("node:path");
+      fs.writeFileSync(path.join(process.env.MUSICDB, "progress.txt"), "100");
+    `;
+    try {
+      await libraryScan.startLibraryScan({
+        checkPython: async () => {},
+        spawnScanner: () =>
+          spawn(process.execPath, ["-e", fakeScanner], {
+            stdio: ["ignore", "pipe", "pipe"],
+          }),
+      });
+
+      const scanningEvent = await readSseEvent(reader);
+      assert.match(scanningEvent, /"status":"scanning"/);
+      const readyEvent = await readSseEvent(reader);
+      assert.match(readyEvent, /"progress":"100"/);
+      assert.match(readyEvent, /"status":"ready"/);
+    } finally {
+      if (previousMusicPath === undefined) delete process.env.MUSICPATH;
+      else process.env.MUSICPATH = previousMusicPath;
+      if (previousMusicDb === undefined) delete process.env.MUSICDB;
+      else process.env.MUSICDB = previousMusicDb;
+      rmSync(scanDirectory, { recursive: true, force: true });
+    }
+  } finally {
+    await reader.cancel();
+  }
 });
 
 test("refresh endpoint rejects an unknown refresh token", async () => {
