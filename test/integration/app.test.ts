@@ -1,6 +1,7 @@
 import test from "node:test";
 import { after } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
@@ -98,6 +99,46 @@ test("proxy route rejects restricted targets without returning 501", async () =>
     headers: { Authorization: `Bearer ${token}` },
   });
   assert.equal(response.status, 400);
+});
+
+test("artwork upload makes an MBID-addressable cache entry", async () => {
+  const mbid = randomUUID();
+  const cachePath = path.join(process.cwd(), "public", "data", "cache", `${mbid}.png`);
+  const token = await jwt.generateJwt({ name: "test-user" });
+  const form = new FormData();
+  form.append(
+    "file",
+    new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], `${mbid}.png`, {
+      type: "image/png",
+    })
+  );
+
+  try {
+    const uploadResponse = await app.request("/image", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    assert.equal(uploadResponse.status, 201);
+    assert.deepEqual(await uploadResponse.json(), { cachename: `${mbid}.png` });
+
+    const lookupResponse = await app.request(`/image?mbid=${mbid}`, {
+      headers: { Host: "localhost" },
+    });
+    assert.equal(lookupResponse.status, 200);
+    assert.equal(
+      (await lookupResponse.json()).url,
+      `//localhost/data/cache/${mbid}.png`
+    );
+  } finally {
+    rmSync(cachePath, { force: true });
+  }
+});
+
+test("artwork lookup returns 404 when an MBID is not cached", async () => {
+  const response = await app.request(`/image?mbid=${randomUUID()}`);
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
 });
 
 test("rescan is not accepted when scanner configuration is missing", async () => {

@@ -9,6 +9,7 @@ import { Readable } from "node:stream";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import pkg from "../package.json" with { type: "json" };
 import { cors } from "./middleware/cors.ts";
@@ -24,6 +25,7 @@ import { createMediaResource, consumeMediaToken, readFileRange } from "./modules
 import { registerSseClient, writeSse } from "./modules/sseClients.ts";
 import { getLibraryScanProgress, startLibraryScan } from "./modules/libraryScan.ts";
 import { fetchPublicResource, ProxyError } from "./modules/proxy.ts";
+import { ArtworkUploadError, cacheArtwork, findCachedArtwork } from "./modules/artwork.ts";
 import { UnsupportedOperationError } from "./domain/errors.ts";
 
 export const app = new Hono();
@@ -163,17 +165,66 @@ app.get("/stream", protectedRoute(async (c) =>
   })
 ));
 
-app.get("/image", (c) => {
+app.get("/image", async (c) => {
   const mbid = c.req.query("mbid");
-  const cacheDirectory = "./public/data/cache";
-  if (mbid && fs.existsSync(cacheDirectory)) {
-    const matched = fs.readdirSync(cacheDirectory).find((file) => file.includes(mbid));
-    if (matched) return c.json({ url: `//${c.req.header("host")}/data/cache/${matched}` });
+  const imageUrl = c.req.query("url");
+  if (!mbid && !imageUrl) return c.body(null, 400);
+
+  const matched = await findCachedArtwork(mbid, imageUrl);
+  if (matched) {
+    return c.json({ url: `//${c.req.header("host")}/data/cache/${matched}` });
   }
-  return c.body(null, 404);
+  return c.body(null, 404, {
+    "Cache-Control": "no-store",
+    Expires: new Date(Date.now() - 1000).toUTCString(),
+  });
 });
 
-app.post("/image", protectedRoute(async (c) => c.body(null, 501)));
+app.post(
+  "/image",
+  bodyLimit({
+    maxSize: 5 * 1024 * 1024 + 16 * 1024,
+    onError: (c) => c.body(null, 413),
+  }),
+  protectedRoute(async (c) => {
+    if (!c.req.header("content-type")?.toLowerCase().startsWith("multipart/form-data;")) {
+      return c.body(null, 400);
+    }
+    let form: Awaited<ReturnType<typeof c.req.parseBody>>;
+    try {
+      form = await c.req.parseBody({ all: true });
+    } catch (error) {
+      logger.warn(`Unable to parse artwork upload: ${error instanceof Error ? error.message : String(error)}`);
+      return c.body(null, 400);
+    }
+    if (Object.keys(form).length !== 1 || !("file" in form)) return c.body(null, 400);
+    const uploaded = form.file;
+    if (
+      !uploaded ||
+      Array.isArray(uploaded) ||
+      typeof uploaded === "string" ||
+      typeof File === "undefined" ||
+      !(uploaded instanceof File)
+    ) {
+      return c.body(null, 400);
+    }
+    try {
+      const cacheName = await cacheArtwork(
+        uploaded.name,
+        uploaded.type,
+        new Uint8Array(await uploaded.arrayBuffer())
+      );
+      logger.info(`Artwork cached as ${cacheName}`);
+      return c.json({ cachename: cacheName }, 201);
+    } catch (error) {
+      if (error instanceof ArtworkUploadError) {
+        logger.warn(`Artwork upload rejected: ${error.message}`);
+        return c.body(null, error.statusCode);
+      }
+      throw error;
+    }
+  })
+);
 app.get("/proxy", protectedRoute(async (c) => {
   const remote = c.req.query("remote");
   if (!remote) return c.body(null, 400);
