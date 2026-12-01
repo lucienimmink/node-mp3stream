@@ -28,3 +28,4 @@ node-music.json
 .private-key.json
 .public-key.json
 .well-known
+/data/refresh-tokens.db*

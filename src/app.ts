@@ -17,6 +17,7 @@ import { errorResponse } from "./middleware/errorHandler.ts";
 import { rejectLegacyJwt, validateJsonBody } from "./openapi/validation.ts";
 import { doKeysExist, generateKeys, crypto, cryptoAlgorithm } from "./modules/crypto.ts";
 import { generateJwt, getJwtSecret } from "./modules/jwt.ts";
+import { issueRefreshToken, rotateRefreshToken } from "./modules/refreshTokens.ts";
 import { checkUser } from "./modules/db.ts";
 import { createMediaResource, consumeMediaToken, readFileRange } from "./modules/mediaTokens.ts";
 import { registerSseClient, publishSse } from "./modules/sseClients.ts";
@@ -50,10 +51,19 @@ app.post("/authenticate", validateJsonBody("authenticate"), async (c) => {
       return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
     }
     const jwt = await generateJwt({ name: credentials.name });
-    return c.json({ jwt }, 200);
+    const refreshToken = issueRefreshToken(credentials.name);
+    return c.json({ jwt, refreshToken }, 200);
   } catch {
     return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
   }
+});
+
+app.post("/refresh-token", validateJsonBody("refreshAccessToken"), async (c) => {
+  const body = await c.req.json<{ refreshToken: string }>();
+  const rotated = rotateRefreshToken(body.refreshToken);
+  if (!rotated) return c.body(null, 401);
+  const jwt = await generateJwt({ name: rotated.username });
+  return c.json({ jwt, refreshToken: rotated.refreshToken }, 200);
 });
 
 app.get("/login", protectedRoute(async (c) => c.json({ success: true }, 200)));

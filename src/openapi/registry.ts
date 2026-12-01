@@ -4,6 +4,7 @@ export type OperationImplementations = Record<OperationId, unknown>;
 
 export const operationImplementations = {
   authenticate: "authenticate",
+  refreshAccessToken: "refreshAccessToken",
   checkLogin: "checkLogin",
   getPublicKey: "getPublicKey",
   createMediaResource: "createMediaResource",

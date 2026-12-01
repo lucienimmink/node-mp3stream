@@ -19,8 +19,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Authenticate and obtain a JWT
-         * @description Exchanges encrypted credentials for a JWT.
+         * Authenticate and obtain access and refresh tokens
+         * @description Exchanges encrypted credentials for an access JWT and a refresh token.
          *
          *     The plaintext JSON credentials contain:
          *
@@ -35,13 +35,41 @@ export interface paths {
          *     The encrypted data is Base64 encoded and supplied as
          *     `encryptedPayload`.
          *
-         *     A successful request returns a JWT.
+         *     A successful request returns an access JWT in `jwt` and a refresh
+         *     token in `refreshToken`.
          *
          *     The JWT is subsequently supplied exclusively using:
          *
          *         Authorization: Bearer <jwt>
          */
         post: operations["authenticate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/refresh-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh the access JWT
+         * @description Exchanges a refresh token for a new access JWT and refresh token.
+         *
+         *     On success, the returned refresh token replaces the submitted token.
+         *     The refresh token MUST be sent only in the JSON request body, never
+         *     in a URL or query parameter.
+         *
+         *     Use the returned `jwt` as the Bearer token for authenticated
+         *     operations.
+         */
+        post: operations["refreshAccessToken"];
         delete?: never;
         options?: never;
         head?: never;
@@ -545,6 +573,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AuthenticationTokens: {
+            /** @description Signed access authentication JWT. */
+            jwt: string;
+            /** @description Opaque token used to obtain a new access JWT. */
+            refreshToken: string;
+        };
         RsaPublicKey: {
             /** @constant */
             kty: "RSA";
@@ -1035,15 +1069,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        /** @description Signed authentication JWT. */
-                        jwt: string;
-                    };
+                    "application/json": components["schemas"]["AuthenticationTokens"];
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    refreshAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Refresh token previously issued by the server. */
+                    refreshToken: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Tokens refreshed successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthenticationTokens"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalServerError"];
         };
     };

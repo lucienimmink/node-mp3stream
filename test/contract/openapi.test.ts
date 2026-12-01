@@ -12,5 +12,5 @@ test("every operation has a unique operationId", () => {
     }
   }
   assert.equal(new Set(operationIds).size, operationIds.length);
-  assert.equal(operationIds.length, 21);
+  assert.equal(operationIds.length, 22);
 });

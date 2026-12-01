@@ -21,6 +21,13 @@ Tokens expire after 24 hours; tokens issued before this upgrade require users to
 Cross-origin access is limited to JSMusicDB by default; set `CORS_ORIGINS` to a
 comma-separated list of trusted origins to allow other web clients.
 
+Authentication returns an access JWT (`jwt`) and a refresh token
+(`refreshToken`). Send the access JWT as a Bearer token. When it expires, send
+the refresh token in the JSON body of `POST /refresh-token`; store the returned
+refresh token and discard the previous one because refresh tokens rotate after
+each successful request. Refresh tokens expire after 30 days. Never put either
+token in a URL.
+
 1st run will ask for the following settings
 
 - port: external HTTP port on which the webserver will listen.

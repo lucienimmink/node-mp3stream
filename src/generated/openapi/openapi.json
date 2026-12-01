@@ -3,7 +3,7 @@
   "info": {
     "title": "node-mp3stream API",
     "version": "6.0.0",
-    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nA JWT MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping JWTs out of URLs avoids\naccidental credential disclosure through those systems.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nRemote playback\n===============\n\nRemote playback initially supports DLNA/UPnP AV MediaRenderers.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play\n- scrobbling\n"
+    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nRemote playback\n===============\n\nRemote playback initially supports DLNA/UPnP AV MediaRenderers.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play\n- scrobbling\n"
   },
   "servers": [
     {
@@ -52,8 +52,8 @@
           "Authentication"
         ],
         "operationId": "authenticate",
-        "summary": "Authenticate and obtain a JWT",
-        "description": "Exchanges encrypted credentials for a JWT.\n\nThe plaintext JSON credentials contain:\n\n    {\n      \"name\": \"...\",\n      \"password\": \"...\"\n    }\n\nThe credential JSON is encrypted using the RSA public key returned\nby `/public-key`, RSA-OAEP and SHA-512.\n\nThe encrypted data is Base64 encoded and supplied as\n`encryptedPayload`.\n\nA successful request returns a JWT.\n\nThe JWT is subsequently supplied exclusively using:\n\n    Authorization: Bearer <jwt>\n",
+        "summary": "Authenticate and obtain access and refresh tokens",
+        "description": "Exchanges encrypted credentials for an access JWT and a refresh token.\n\nThe plaintext JSON credentials contain:\n\n    {\n      \"name\": \"...\",\n      \"password\": \"...\"\n    }\n\nThe credential JSON is encrypted using the RSA public key returned\nby `/public-key`, RSA-OAEP and SHA-512.\n\nThe encrypted data is Base64 encoded and supplied as\n`encryptedPayload`.\n\nA successful request returns an access JWT in `jwt` and a refresh\ntoken in `refreshToken`.\n\nThe JWT is subsequently supplied exclusively using:\n\n    Authorization: Bearer <jwt>\n",
         "security": [],
         "requestBody": {
           "required": true,
@@ -82,17 +82,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "jwt"
-                  ],
-                  "properties": {
-                    "jwt": {
-                      "type": "string",
-                      "description": "Signed authentication JWT."
-                    }
-                  }
+                  "$ref": "#/components/schemas/AuthenticationTokens"
                 }
               }
             }
@@ -105,6 +95,59 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/refresh-token": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "refreshAccessToken",
+        "summary": "Refresh the access JWT",
+        "description": "Exchanges a refresh token for a new access JWT and refresh token.\n\nOn success, the returned refresh token replaces the submitted token.\nThe refresh token MUST be sent only in the JSON request body, never\nin a URL or query parameter.\n\nUse the returned `jwt` as the Bearer token for authenticated\noperations.\n",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "refreshToken"
+                ],
+                "properties": {
+                  "refreshToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Refresh token previously issued by the server."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tokens refreshed successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationTokens"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -1208,6 +1251,24 @@
       }
     },
     "schemas": {
+      "AuthenticationTokens": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "jwt",
+          "refreshToken"
+        ],
+        "properties": {
+          "jwt": {
+            "type": "string",
+            "description": "Signed access authentication JWT."
+          },
+          "refreshToken": {
+            "type": "string",
+            "description": "Opaque token used to obtain a new access JWT."
+          }
+        }
+      },
       "RsaPublicKey": {
         "type": "object",
         "required": [
