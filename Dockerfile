@@ -18,4 +18,4 @@ COPY .env.docker ./.env
 
 EXPOSE 16882
 
-CMD ["node", "app.js"]
+CMD ["node", "src/app.ts"]

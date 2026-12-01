@@ -4,11 +4,13 @@
   "version": "5.11.0",
   "packageManager": "pnpm@12.16.1",
   "private": true,
-  "main": "app.js",
+  "main": "src/app.ts",
   "type": "module",
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@peculiar/webcrypto": "^2.0.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "async": "^3.2.6",
     "bcryptjs": "^3.0.3",
     "busboy": "^1.6.0",
@@ -22,14 +24,32 @@
     "scanner.py": "^2.3.0",
     "sqlite-tag-spawned": "^0.7.1",
     "symlink-or-copy": "^1.3.1",
-    "winston": "^3.19.0"
+    "winston": "^3.19.0",
+    "yaml": "^2.9.1"
   },
   "scripts": {
-    "start": "node app.js",
+    "start": "node src/app.ts",
+    "dev": "node --watch src/app.ts",
+    "spec:lint": "redocly lint api-spec/openapi.yaml",
+    "spec:bundle": "redocly bundle api-spec/openapi.yaml --output src/generated/openapi/openapi.json",
+    "spec:generate": "node scripts/generate-openapi.mjs",
+    "spec:check": "node scripts/check-generated.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run test:unit && pnpm run test:contract && pnpm run test:integration",
+    "test:unit": "node --test test/unit/*.test.ts",
+    "test:contract": "node --test test/contract/*.test.ts",
+    "test:integration": "node --test test/integration/*.test.ts",
+    "validate": "pnpm run spec:lint && pnpm run spec:bundle && pnpm run spec:generate && pnpm run spec:check && pnpm run typecheck && pnpm run test",
     "docker:build": "docker build -t jsmusicdb/node-mp3stream:latest .",
     "docker:run": "docker run --mount source=music-share,target=/mnt/music --mount source=jsmusicdb-data,target=/app/public/data -p 16882:16882 jsmusicdb/node-mp3stream:latest",
     "docker:push": "docker push jsmusicdb/node-mp3stream:latest",
     "version": "pnpm run docker:build && pnpm run docker:push",
     "postversion": "git push && git push --tags"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.85.0",
+    "@types/node": "^26.6.11",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "5.9.3"
   }
 }

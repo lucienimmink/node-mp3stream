@@ -1,0 +1,2059 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "node-mp3stream API",
+    "version": "6.0.0",
+    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nA JWT MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping JWTs out of URLs avoids\naccidental credential disclosure through those systems.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nRemote playback\n===============\n\nRemote playback initially supports DLNA/UPnP AV MediaRenderers.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play\n- scrobbling\n"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:16882",
+      "description": "Default local server"
+    },
+    {
+      "url": "https://localhost:16882",
+      "description": "Local server with SSL enabled"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Authentication",
+      "description": "Authentication and JWT validation."
+    },
+    {
+      "name": "Media",
+      "description": "Temporary, capability-based media resources."
+    },
+    {
+      "name": "Library",
+      "description": "Library scanning and status."
+    },
+    {
+      "name": "Artwork",
+      "description": "Artwork caching and retrieval."
+    },
+    {
+      "name": "Events",
+      "description": "Server-Sent Events."
+    },
+    {
+      "name": "Playback",
+      "description": "Remote playback target discovery and control."
+    },
+    {
+      "name": "System",
+      "description": "Server information."
+    }
+  ],
+  "paths": {
+    "/authenticate": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "authenticate",
+        "summary": "Authenticate and obtain a JWT",
+        "description": "Exchanges encrypted credentials for a JWT.\n\nThe plaintext JSON credentials contain:\n\n    {\n      \"name\": \"...\",\n      \"password\": \"...\"\n    }\n\nThe credential JSON is encrypted using the RSA public key returned\nby `/public-key`, RSA-OAEP and SHA-512.\n\nThe encrypted data is Base64 encoded and supplied as\n`encryptedPayload`.\n\nA successful request returns a JWT.\n\nThe JWT is subsequently supplied exclusively using:\n\n    Authorization: Bearer <jwt>\n",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "encryptedPayload"
+                ],
+                "properties": {
+                  "encryptedPayload": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "description": "Base64 encoded RSA-OAEP/SHA-512 encrypted credentials.\n"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authentication successful.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "jwt"
+                  ],
+                  "properties": {
+                    "jwt": {
+                      "type": "string",
+                      "description": "Signed authentication JWT."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/login": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "checkLogin",
+        "summary": "Validate the current JWT",
+        "description": "Validates the Bearer token supplied in the Authorization header.\n\nThis endpoint replaces the previous X-Cred based authentication.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JWT is valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/public-key": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "getPublicKey",
+        "summary": "Get the authentication RSA public key",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "RSA public JSON Web Key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RsaPublicKey"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/api/media": {
+      "post": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "createMediaResource",
+        "summary": "Create a temporary media resource",
+        "description": "Creates a temporary capability URL for a music-library resource.\n\nThis is used for consumers that cannot supply a Bearer Authorization\nheader while retrieving media, including:\n\n- HTML audio elements\n- DLNA/UPnP renderers\n\nThe returned URL contains a random opaque media token.\n\nIt never contains the user's JWT.\n\nThe path is validated against the configured MUSICPATH. Paths and\nsymlinks resolving outside MUSICPATH are rejected.\n\nThe requested purpose allows node-mp3stream to choose an appropriate\nexternally reachable URL.\n\nFor `renderer`, the optional target ID identifies the playback target\nthat will consume the resource.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMediaRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Temporary media resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateMediaResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/MediaNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      }
+    },
+    "/api/media/{token}": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "streamMediaResource",
+        "summary": "Stream a temporary media resource",
+        "description": "Streams the media resource associated with an opaque capability\ntoken.\n\nNo JWT is required for this endpoint.\n\nAccess is authorized by possession of the temporary media token.\n\nTokens are:\n\n- cryptographically random\n- scoped to one media resource\n- time limited\n- unrelated to the user's JWT\n\nThe endpoint supports HTTP byte ranges for seeking and renderer\ncompatibility.\n",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "Opaque temporary media capability token.",
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "description": "Optional single HTTP byte range.\n\nExamples:\n\n    bytes=0-1023\n    bytes=1024-\n    bytes=-1024\n",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Complete media stream.",
+            "headers": {
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/flac": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/ogg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/opus": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial media stream.",
+            "headers": {
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/flac": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/ogg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/opus": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Media capability does not exist, has expired, was revoked,\nor its underlying resource no longer exists.\n"
+          },
+          "416": {
+            "description": "Requested byte range is invalid or unsatisfiable.",
+            "headers": {
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "bytes */50000"
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/rescan": {
+      "post": {
+        "tags": [
+          "Library"
+        ],
+        "operationId": "startLibraryScan",
+        "summary": "Start a library scan",
+        "description": "Starts a music-library scan asynchronously.\n\nProgress is reported through `/progress` and through the\n`library.scan-progress` SSE event.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Library scan started."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/progress": {
+      "get": {
+        "tags": [
+          "Library"
+        ],
+        "operationId": "getScanProgress",
+        "summary": "Get library scan progress",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current scan status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanProgress"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/stream": {
+      "get": {
+        "tags": [
+          "Events"
+        ],
+        "operationId": "subscribeToEvents",
+        "summary": "Subscribe to server-sent events",
+        "description": "Opens the authenticated Server-Sent Events stream.\n\nAuthentication is performed exclusively through:\n\n    Authorization: Bearer <jwt>\n\nThe JWT MUST NOT be placed in the stream URL.\n\nThis means browser clients cannot use the native EventSource API\nwhen Bearer authentication is required, because EventSource does\nnot support custom Authorization headers.\n\nJSMusicDB should consume this endpoint using Fetch and parse the\nreturned `text/event-stream`.\n\nSupported event names include:\n\n- `library.scan-progress`\n\n- `playback.target-added`\n- `playback.target-updated`\n- `playback.target-removed`\n\n- `playback.state`\n- `playback.position`\n- `playback.volume`\n- `playback.ended`\n- `playback.error`\n\nPlayback events use a common envelope containing:\n\n- eventId\n- timestamp\n- optional targetId\n- event-specific data\n\nSSE IDs are process-local and monotonically increasing.\n\nPersistent event replay is not guaranteed.\n\nAfter reconnect, the client should retrieve the latest renderer\nlist and active renderer state through the REST API where needed.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events stream.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-cache"
+              }
+            },
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "examples": {
+                  "playbackState": {
+                    "summary": "Playback state changed",
+                    "value": "id: 8472\nevent: playback.state\ndata: {\"eventId\":\"8472\",\"timestamp\":\"2026-11-23T09:55:43.381Z\",\"targetId\":\"dlna:uuid:abc123\",\"data\":{\"transport\":\"playing\",\"mediaId\":\"c69f5811\",\"positionMs\":127532,\"durationMs\":256000}}\n"
+                  },
+                  "playbackPosition": {
+                    "summary": "Playback position changed",
+                    "value": "id: 8473\nevent: playback.position\ndata: {\"eventId\":\"8473\",\"timestamp\":\"2026-11-23T09:55:44.381Z\",\"targetId\":\"dlna:uuid:abc123\",\"data\":{\"mediaId\":\"c69f5811\",\"positionMs\":128532,\"durationMs\":256000}}\n"
+                  },
+                  "targetAdded": {
+                    "summary": "Renderer discovered",
+                    "value": "id: 8474\nevent: playback.target-added\ndata: {\"eventId\":\"8474\",\"timestamp\":\"2026-11-23T09:55:45.000Z\",\"targetId\":\"dlna:uuid:abc123\",\"data\":{\"target\":{\"id\":\"dlna:uuid:abc123\",\"type\":\"dlna\",\"name\":\"Living Room\",\"available\":true,\"capabilities\":{\"play\":true,\"pause\":true,\"stop\":true,\"seek\":true,\"volume\":true,\"mute\":true}}}}\n"
+                  },
+                  "scanProgress": {
+                    "summary": "Library scan progress",
+                    "value": "id: 8475\nevent: library.scan-progress\ndata: {\"eventId\":\"8475\",\"timestamp\":\"2026-11-23T09:55:46.000Z\",\"data\":{\"progress\":42,\"status\":\"scanning\"}}\n"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/image": {
+      "get": {
+        "tags": [
+          "Artwork"
+        ],
+        "operationId": "findCachedImage",
+        "summary": "Find cached artwork",
+        "security": [],
+        "parameters": [
+          {
+            "name": "mbid",
+            "in": "query",
+            "required": false,
+            "description": "MusicBrainz identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "url",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cached artwork URL.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "url"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "format": "uri-reference"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Artwork"
+        ],
+        "operationId": "uploadCachedImage",
+        "summary": "Upload artwork to the cache",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Artwork stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "cachename"
+                  ],
+                  "properties": {
+                    "cachename": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/proxy": {
+      "get": {
+        "tags": [
+          "Artwork"
+        ],
+        "operationId": "proxyImage",
+        "summary": "Proxy a public image or JSON resource",
+        "description": "Fetches an image or JSON resource from a public remote host.\n\nAuthentication uses the Bearer Authorization header.\n\nThe JWT MUST NOT be supplied as part of the proxy URL.\n\nPrivate, loopback, link-local and otherwise restricted addresses\nare rejected.\n\nThis endpoint MUST NOT be used to communicate with DLNA renderers.\nDLNA communication uses the constrained playback networking layer.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "remote",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retrieved resource.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/avif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/bmp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/tiff": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/x-icon": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          }
+        }
+      }
+    },
+    "/api/playback/targets": {
+      "get": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "getPlaybackTargets",
+        "summary": "Get discovered remote playback targets",
+        "description": "Returns known remote playback targets.\n\nLocal browser playback belongs to JSMusicDB and is not returned.\n\nDLNA targets use their UPnP UDN/UUID as the basis for stable\nidentity. IP addresses are not stable target identifiers.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Known playback targets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "targets"
+                  ],
+                  "properties": {
+                    "targets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PlaybackTarget"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      }
+    },
+    "/api/playback/discover": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "discoverPlaybackTargets",
+        "summary": "Discover remote playback targets",
+        "description": "Starts asynchronous renderer discovery.\n\nFor DLNA this performs SSDP discovery and processes UPnP device\ndescriptions.\n\nThe call returns immediately.\n\nDiscovery results become available through:\n\n- `/api/playback/targets`\n- `playback.target-added`\n- `playback.target-updated`\n- `playback.target-removed`\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Discovery started."
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/media": {
+      "put": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "loadPlaybackMedia",
+        "summary": "Load media on a playback target",
+        "description": "Loads a JSMusicDB library track on the selected remote playback\ntarget.\n\nnode-mp3stream creates an opaque temporary media capability for the\nrenderer and supplies that URL to the renderer.\n\nThe client's JWT is never exposed to the renderer.\n\nIf `autoplay` is true, playback is started after the resource is\nloaded.\n\nIf `positionMs` is supplied, node-mp3stream attempts to seek after\nloading.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoadMediaRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Media accepted by the playback service.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoadMediaResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PlaybackConflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/PlaybackUnsupportedMedia"
+          },
+          "422": {
+            "$ref": "#/components/responses/PlaybackUnsupportedOperation"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "504": {
+            "$ref": "#/components/responses/PlaybackTimeout"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/play": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "playPlaybackTarget",
+        "summary": "Start or resume playback",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Play command accepted."
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PlaybackConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/PlaybackUnsupportedOperation"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "504": {
+            "$ref": "#/components/responses/PlaybackTimeout"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/pause": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "pausePlaybackTarget",
+        "summary": "Pause playback",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Pause command accepted."
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PlaybackConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/PlaybackUnsupportedOperation"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "504": {
+            "$ref": "#/components/responses/PlaybackTimeout"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/stop": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "stopPlaybackTarget",
+        "summary": "Stop playback",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Stop command accepted."
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PlaybackConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/PlaybackUnsupportedOperation"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "504": {
+            "$ref": "#/components/responses/PlaybackTimeout"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/position": {
+      "put": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "seekPlaybackTarget",
+        "summary": "Seek to an absolute playback position",
+        "description": "Position is expressed in milliseconds.\n\nDLNA implementations normally translate the position into\nAVTransport.Seek using REL_TIME.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackPositionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Seek command accepted."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PlaybackConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/PlaybackUnsupportedOperation"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "504": {
+            "$ref": "#/components/responses/PlaybackTimeout"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/volume": {
+      "put": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "setPlaybackTargetVolume",
+        "summary": "Set volume or mute state",
+        "description": "Volume is normalized to 0.0 through 1.0.\n\nThe playback provider translates the normalized value to the\nrenderer's actual volume scale.\n\nRenderer volume must not be used to implement ReplayGain.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackVolumeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Volume or mute command accepted."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PlaybackConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/PlaybackUnsupportedOperation"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "504": {
+            "$ref": "#/components/responses/PlaybackTimeout"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/state": {
+      "get": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "getPlaybackTargetState",
+        "summary": "Get observed playback state",
+        "description": "Returns the current observed state of the renderer.\n\nThe state reflects information reported or observed from the\nrenderer.\n\nA successful `play`, `pause`, `stop` or `seek` HTTP response does\nnot itself imply that the renderer reached that state.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Observed playback state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackState"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "504": {
+            "$ref": "#/components/responses/PlaybackTimeout"
+          }
+        }
+      }
+    },
+    "/version": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getVersion",
+        "summary": "Get node-mp3stream version",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Application version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "version"
+                  ],
+                  "properties": {
+                    "version": {
+                      "type": "string",
+                      "example": "5.12.0"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerJwt": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT issued by `/authenticate`.\n\nThe token MUST be transmitted exclusively using:\n\n    Authorization: Bearer <jwt>\n\nThe token MUST NOT be included in a URL or query parameter.\n"
+      }
+    },
+    "parameters": {
+      "TargetId": {
+        "name": "targetId",
+        "in": "path",
+        "required": true,
+        "description": "Stable remote playback target identifier.\n\nDLNA target IDs are derived from the UPnP UDN/UUID rather than\nan IP address.\n",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "example": "dlna:uuid:abc123"
+      }
+    },
+    "schemas": {
+      "RsaPublicKey": {
+        "type": "object",
+        "required": [
+          "kty",
+          "n",
+          "e"
+        ],
+        "properties": {
+          "kty": {
+            "type": "string",
+            "const": "RSA"
+          },
+          "n": {
+            "type": "string",
+            "description": "Base64url encoded RSA modulus."
+          },
+          "e": {
+            "type": "string",
+            "description": "Base64url encoded RSA public exponent."
+          },
+          "alg": {
+            "type": "string",
+            "example": "RSA-OAEP-512"
+          },
+          "ext": {
+            "type": "boolean"
+          },
+          "key_ops": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "ScanProgress": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "progress": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "scanning",
+              "error"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "MediaPurpose": {
+        "type": "string",
+        "enum": [
+          "browser",
+          "renderer"
+        ]
+      },
+      "CreateMediaRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "purpose"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Media path relative to MUSICPATH.\n",
+            "example": "/The Gathering/Souvenirs/06 - Heroes for Ghosts.flac"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/MediaPurpose"
+          },
+          "targetId": {
+            "type": "string",
+            "description": "Optional playback target that will consume the media resource.\n\nNormally supplied when purpose is `renderer`.\n"
+          }
+        }
+      },
+      "CreateMediaResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mediaId",
+          "url",
+          "expiresAt"
+        ],
+        "properties": {
+          "mediaId": {
+            "type": "string",
+            "example": "c69f5811"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "example": "http://192.168.1.10:16882/api/media/J7r2BFRveC5jJHbP8Q"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PlaybackTargetType": {
+        "type": "string",
+        "enum": [
+          "dlna"
+        ]
+      },
+      "PlaybackCapabilities": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "play",
+          "pause",
+          "stop",
+          "seek",
+          "volume",
+          "mute"
+        ],
+        "properties": {
+          "play": {
+            "type": "boolean"
+          },
+          "pause": {
+            "type": "boolean"
+          },
+          "stop": {
+            "type": "boolean"
+          },
+          "seek": {
+            "type": "boolean"
+          },
+          "volume": {
+            "type": "boolean"
+          },
+          "mute": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PlaybackTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "name",
+          "available",
+          "capabilities"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dlna:uuid:abc123"
+          },
+          "type": {
+            "$ref": "#/components/schemas/PlaybackTargetType"
+          },
+          "name": {
+            "type": "string",
+            "example": "Living Room"
+          },
+          "manufacturer": {
+            "type": "string",
+            "example": "Denon"
+          },
+          "model": {
+            "type": "string",
+            "example": "AVR-X3800H"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/PlaybackCapabilities"
+          }
+        }
+      },
+      "PlaybackTransportState": {
+        "type": "string",
+        "enum": [
+          "idle",
+          "loading",
+          "playing",
+          "paused",
+          "stopped",
+          "transitioning",
+          "error",
+          "unknown"
+        ]
+      },
+      "PlaybackState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "targetId",
+          "transport"
+        ],
+        "properties": {
+          "targetId": {
+            "type": "string",
+            "example": "dlna:uuid:abc123"
+          },
+          "transport": {
+            "$ref": "#/components/schemas/PlaybackTransportState"
+          },
+          "mediaId": {
+            "type": "string",
+            "example": "c69f5811"
+          },
+          "positionMs": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 127532
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 256000
+          },
+          "volume": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "example": 0.72
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-23T09:55:43.381Z"
+          }
+        }
+      },
+      "LibraryPlaybackSource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "path"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "library"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Path to the media file relative to MUSICPATH.\n",
+            "example": "/The Gathering/Souvenirs/06 - Heroes for Ghosts.flac"
+          }
+        }
+      },
+      "PlaybackMediaMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "artist": {
+            "type": "string"
+          },
+          "album": {
+            "type": "string"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mimeType": {
+            "type": "string",
+            "example": "audio/flac"
+          },
+          "sampleRate": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 96000
+          },
+          "bitsPerSample": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 24
+          },
+          "channels": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 2
+          }
+        }
+      },
+      "LoadMediaRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "metadata"
+        ],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/LibraryPlaybackSource"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/PlaybackMediaMetadata"
+          },
+          "autoplay": {
+            "type": "boolean",
+            "default": true
+          },
+          "positionMs": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        "examples": [
+          {
+            "source": {
+              "type": "library",
+              "path": "/The Gathering/Souvenirs/06 - Heroes for Ghosts.flac"
+            },
+            "metadata": {
+              "id": "track-id",
+              "title": "Heroes for Ghosts",
+              "artist": "The Gathering",
+              "album": "Souvenirs",
+              "durationMs": 256000,
+              "mimeType": "audio/flac",
+              "sampleRate": 44100,
+              "bitsPerSample": 16,
+              "channels": 2
+            },
+            "autoplay": true,
+            "positionMs": 0
+          }
+        ]
+      },
+      "LoadMediaResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "targetId",
+          "mediaId",
+          "state"
+        ],
+        "properties": {
+          "targetId": {
+            "type": "string",
+            "example": "dlna:uuid:abc123"
+          },
+          "mediaId": {
+            "type": "string",
+            "example": "c69f5811"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PlaybackTransportState"
+          }
+        }
+      },
+      "PlaybackPositionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "positionMs"
+        ],
+        "properties": {
+          "positionMs": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 127500
+          }
+        }
+      },
+      "PlaybackVolumeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "volume": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "example": 0.72
+          },
+          "muted": {
+            "type": "boolean",
+            "example": false
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "volume"
+            ]
+          },
+          {
+            "required": [
+              "muted"
+            ]
+          }
+        ]
+      },
+      "PlaybackErrorCode": {
+        "type": "string",
+        "enum": [
+          "TARGET_NOT_FOUND",
+          "TARGET_UNAVAILABLE",
+          "UNSUPPORTED_OPERATION",
+          "UNSUPPORTED_MEDIA",
+          "MEDIA_NOT_FOUND",
+          "MEDIA_NOT_REACHABLE",
+          "INVALID_POSITION",
+          "UPNP_ERROR",
+          "COMMAND_TIMEOUT",
+          "AUTHENTICATION_REQUIRED",
+          "INTERNAL_ERROR"
+        ]
+      },
+      "ApiError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiError"
+          }
+        }
+      },
+      "EventEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "timestamp",
+          "data"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "description": "Process-local monotonically increasing SSE identifier.\n"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "PlaybackStateEventData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "transport"
+        ],
+        "properties": {
+          "transport": {
+            "$ref": "#/components/schemas/PlaybackTransportState"
+          },
+          "mediaId": {
+            "type": "string"
+          },
+          "positionMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PlaybackPositionEventData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "positionMs"
+        ],
+        "properties": {
+          "mediaId": {
+            "type": "string"
+          },
+          "positionMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PlaybackVolumeEventData": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "volume": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "muted": {
+            "type": "boolean"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "volume"
+            ]
+          },
+          {
+            "required": [
+              "muted"
+            ]
+          }
+        ]
+      },
+      "PlaybackEndedEventData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mediaId"
+        ],
+        "properties": {
+          "mediaId": {
+            "type": "string"
+          }
+        }
+      },
+      "PlaybackTargetEventData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/PlaybackTarget"
+          }
+        }
+      },
+      "PlaybackTargetRemovedEventData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "targetId"
+        ],
+        "properties": {
+          "targetId": {
+            "type": "string"
+          }
+        }
+      },
+      "PlaybackErrorEventData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiError"
+          }
+        }
+      },
+      "LibraryScanEventData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "progress": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "scanning",
+              "error"
+            ]
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request parameters or payload."
+      },
+      "Unauthorized": {
+        "description": "Authentication is required or the supplied Bearer token is invalid.\n"
+      },
+      "Forbidden": {
+        "description": "Access to the requested resource is forbidden."
+      },
+      "NotFound": {
+        "description": "Requested resource was not found."
+      },
+      "PayloadTooLarge": {
+        "description": "Request payload exceeds the allowed size."
+      },
+      "UnsupportedMediaType": {
+        "description": "Unsupported media type."
+      },
+      "BadGateway": {
+        "description": "Remote server returned an invalid or unsuccessful response."
+      },
+      "InternalServerError": {
+        "description": "Internal server error."
+      },
+      "ApiBadRequest": {
+        "description": "Invalid API request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "INVALID_POSITION",
+                "message": "Playback position must be a non-negative integer."
+              }
+            }
+          }
+        }
+      },
+      "ApiUnauthorized": {
+        "description": "Missing or invalid Bearer token.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "AUTHENTICATION_REQUIRED",
+                "message": "Authentication is required."
+              }
+            }
+          }
+        }
+      },
+      "ApiForbidden": {
+        "description": "Requested resource is not accessible.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "FORBIDDEN",
+                "message": "Requested resource is not accessible."
+              }
+            }
+          }
+        }
+      },
+      "MediaNotFound": {
+        "description": "Music-library media resource was not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "MEDIA_NOT_FOUND",
+                "message": "Media resource was not found."
+              }
+            }
+          }
+        }
+      },
+      "PlaybackTargetNotFound": {
+        "description": "Playback target was not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "TARGET_NOT_FOUND",
+                "message": "Playback target was not found.",
+                "targetId": "dlna:uuid:abc123"
+              }
+            }
+          }
+        }
+      },
+      "PlaybackConflict": {
+        "description": "Requested operation conflicts with current renderer state or the\ntarget is unavailable.\n",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "TARGET_UNAVAILABLE",
+                "message": "Playback target is currently unavailable.",
+                "targetId": "dlna:uuid:abc123"
+              }
+            }
+          }
+        }
+      },
+      "PlaybackUnsupportedMedia": {
+        "description": "Playback target does not support the media resource.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UNSUPPORTED_MEDIA",
+                "message": "The selected renderer does not support this media format.",
+                "targetId": "dlna:uuid:abc123"
+              }
+            }
+          }
+        }
+      },
+      "PlaybackUnsupportedOperation": {
+        "description": "Playback target does not support the requested operation.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UNSUPPORTED_OPERATION",
+                "message": "The selected renderer does not support seeking.",
+                "targetId": "dlna:uuid:abc123"
+              }
+            }
+          }
+        }
+      },
+      "PlaybackTimeout": {
+        "description": "Playback target did not respond in time.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "COMMAND_TIMEOUT",
+                "message": "Playback target did not respond.",
+                "targetId": "dlna:uuid:abc123"
+              }
+            }
+          }
+        }
+      },
+      "ApiInternalError": {
+        "description": "Internal API error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "An internal server error occurred."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
