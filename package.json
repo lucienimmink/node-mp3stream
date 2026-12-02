@@ -1,7 +1,7 @@
 {
   "name": "node-mp3stream",
   "description": "simple mp3 streamer",
-  "version": "6.0.0",
+  "version": "5.11.0",
   "packageManager": "pnpm@12.16.1",
   "private": true,
   "main": "src/app.ts",
