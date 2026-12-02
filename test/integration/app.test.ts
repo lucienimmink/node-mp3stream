@@ -249,16 +249,22 @@ test("refresh endpoint returns a new JWT and rotates the refresh token", async (
   assert.equal(reuseResponse.status, 401);
 });
 
-test("private-network preflight is allowed for configured origins", async () => {
+test("CORS allows requests from all origins", async () => {
   const response = await app.request("/version", {
     method: "OPTIONS",
     headers: {
-      Origin: "https://www.jsmusicdb.com",
+      Origin: "https://unlisted.example",
       "Access-Control-Request-Method": "GET",
       "Access-Control-Request-Private-Network": "true",
     },
   });
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://www.jsmusicdb.com");
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
   assert.equal(response.headers.get("Access-Control-Allow-Private-Network"), "true");
+
+  const getResponse = await app.request("/version", {
+    headers: { Origin: "https://another-unlisted.example" },
+  });
+  assert.equal(getResponse.status, 200);
+  assert.equal(getResponse.headers.get("Access-Control-Allow-Origin"), "*");
 });

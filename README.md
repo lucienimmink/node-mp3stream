@@ -18,8 +18,9 @@ then
 The JWT signing key is generated and persisted in `public/data/secure/jwt-secret`.
 Set `JWT_SECRET` (at least 32 characters) when multiple instances need to share tokens.
 Tokens expire after 24 hours; tokens issued before this upgrade require users to sign in again.
-Cross-origin access is limited to JSMusicDB by default; set `CORS_ORIGINS` to a
-comma-separated list of trusted origins to allow other web clients.
+Cross-origin requests are allowed from all origins; no `CORS_ORIGINS`
+configuration is needed. Protected endpoints still require a valid Bearer
+token.
 
 Authentication returns an access JWT (`jwt`) and a refresh token
 (`refreshToken`). Send the access JWT as a Bearer token. When it expires, send
