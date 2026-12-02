@@ -1,8 +1,11 @@
-FROM node:26-alpine
+FROM node:26.14.0-alpine
+
+RUN npm install --global pnpm@12.16.1
 
 RUN apk update \
     && apk add sqlite \
     && apk add python3 \
+    && apk add py3-mutagen \
     && apk add socat \
     && ln -sf python3 /usr/bin/python
 
@@ -10,10 +13,10 @@ WORKDIR /app
 
 COPY . ./
 
-RUN npm ci
+RUN pnpm install --frozen-lockfile
 
 COPY .env.docker ./.env
 
 EXPOSE 16882
 
-CMD ["node", "app.js"]
+CMD ["node", "src/app.ts"]

@@ -1,0 +1,301 @@
+import dotenv from "dotenv";
+dotenv.config();
+
+import fs from "node:fs";
+import https from "node:https";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { Readable } from "node:stream";
+import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { streamSSE } from "hono/streaming";
+import pkg from "../package.json" with { type: "json" };
+import { cors } from "./middleware/cors.ts";
+import { bearerAuth } from "./middleware/bearerAuth.ts";
+import { errorResponse } from "./middleware/errorHandler.ts";
+import { rejectLegacyJwt, validateJsonBody } from "./openapi/validation.ts";
+import { doKeysExist, generateKeys, crypto, cryptoAlgorithm } from "./modules/crypto.ts";
+import { generateJwt, getJwtSecret } from "./modules/jwt.ts";
+import { issueRefreshToken, rotateRefreshToken } from "./modules/refreshTokens.ts";
+import { checkUser } from "./modules/db.ts";
+import createLogger from "./modules/logger.ts";
+import { createMediaResource, consumeMediaToken, readFileRange } from "./modules/mediaTokens.ts";
+import { registerSseClient, writeSse } from "./modules/sseClients.ts";
+import { getLibraryScanProgress, startLibraryScan } from "./modules/libraryScan.ts";
+import { fetchPublicResource, ProxyError } from "./modules/proxy.ts";
+import { ArtworkUploadError, cacheArtwork, findCachedArtwork } from "./modules/artwork.ts";
+import { UnsupportedOperationError } from "./domain/errors.ts";
+
+export const app = new Hono();
+const logger = createLogger("app");
+
+app.use("*", rejectLegacyJwt);
+app.use("*", cors);
+
+app.onError((error, c) => errorResponse(error, c));
+
+const protectedRoute = (handler: (c: Context) => Response | Promise<Response>) =>
+  async (c: Context) => {
+    await bearerAuth(c, async () => {});
+    return handler(c);
+  };
+
+app.post("/authenticate", validateJsonBody("authenticate"), async (c) => {
+  try {
+    const body = await c.req.json<{ encryptedPayload: string }>();
+    const payloadBuffer = Buffer.from(body.encryptedPayload, "base64");
+    const privateKeyJSON = JSON.parse(fs.readFileSync("./.private-key.json", "utf8"));
+    const privateKey = await crypto.subtle.importKey("jwk", privateKeyJSON, cryptoAlgorithm, false, ["decrypt"]);
+    const decrypted = await crypto.subtle.decrypt({ name: cryptoAlgorithm.name }, privateKey, payloadBuffer);
+    const credentials = JSON.parse(new TextDecoder().decode(decrypted)) as { name?: unknown; password?: unknown };
+    if (typeof credentials.name !== "string" || typeof credentials.password !== "string") {
+      return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
+    }
+    if (!(await checkUser(credentials.name, credentials.password))) {
+      return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
+    }
+    const jwt = await generateJwt({ name: credentials.name });
+    const refreshToken = issueRefreshToken(credentials.name);
+    return c.json({ jwt, refreshToken }, 200);
+  } catch {
+    return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
+  }
+});
+
+app.post("/refresh-token", validateJsonBody("refreshAccessToken"), async (c) => {
+  const body = await c.req.json<{ refreshToken: string }>();
+  const rotated = rotateRefreshToken(body.refreshToken);
+  if (!rotated) return c.body(null, 401);
+  const jwt = await generateJwt({ name: rotated.username });
+  return c.json({ jwt, refreshToken: rotated.refreshToken }, 200);
+});
+
+app.get("/login", protectedRoute(async (c) => c.json({ success: true }, 200)));
+
+app.get("/public-key", (c) => c.json(JSON.parse(fs.readFileSync("./.public-key.json", "utf8"))));
+
+app.get("/progress", protectedRoute(async (c) => {
+  return c.json(getLibraryScanProgress());
+}));
+
+app.post("/rescan", protectedRoute(async (c) => {
+  try {
+    await startLibraryScan();
+    return c.body(null, 202);
+  } catch (error) {
+    logger.error(
+      `Unable to start music library scan: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return c.body(null, 500);
+  }
+}));
+
+app.post(
+  "/api/media",
+  async (c, next) => {
+    await bearerAuth(c, next);
+  },
+  validateJsonBody("createMediaResource"),
+  async (c) => {
+    const body = await c.req.json<{ path: string; purpose: "browser" | "renderer"; targetId?: string }>();
+    try {
+      const resource = await createMediaResource(body.path);
+      const protocol = process.env.USESSL === "true" ? "https" : "http";
+      const host = c.req.header("host") || `localhost:${process.env.PORT || 16882}`;
+      return c.json({
+        mediaId: resource.id,
+        url: `${protocol}://${host}/api/media/${resource.token}`,
+        expiresAt: resource.expiresAt.toISOString(),
+      }, 201);
+    } catch (error) {
+      if (error instanceof Error && error.message === "INVALID_PATH") {
+        return c.json({ error: { code: "INVALID_REQUEST", message: "Media path must be relative to MUSICPATH" } }, 400);
+      }
+      if (error instanceof Error && error.message === "NOT_FOUND") {
+        return c.json({ error: { code: "MEDIA_NOT_FOUND", message: "Media resource not found" } }, 404);
+      }
+      if (error instanceof Error && error.message === "FORBIDDEN_PATH") {
+        return c.json({ error: { code: "FORBIDDEN", message: "Media path is outside MUSICPATH" } }, 403);
+      }
+      return c.json({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } }, 500);
+    }
+  }
+);
+
+app.get("/api/media/:token", async (c) => {
+  const resource = consumeMediaToken(c.req.param("token"));
+  if (!resource) return c.body(null, 404);
+  try {
+    const range = await readFileRange(resource.filePath, c.req.header("range"));
+    const stream = fs.createReadStream(resource.filePath, { start: range.start, end: range.end });
+    const mime = getMimeType(resource.filePath);
+    const headers = new Headers({ "Content-Type": mime, "Accept-Ranges": "bytes", "Content-Length": String(range.end - range.start + 1) });
+    if (range.status === 206) headers.set("Content-Range", `bytes ${range.start}-${range.end}/${range.size}`);
+    return c.body(Readable.toWeb(stream) as ReadableStream, range.status, Object.fromEntries(headers));
+  } catch (error) {
+    if (error instanceof Error && error.message === "INVALID_RANGE") {
+      return c.body(null, 416, { "Content-Range": "bytes */0" });
+    }
+    return c.body(null, 500);
+  }
+});
+
+function getMimeType(filePath: string): string {
+  switch (path.extname(filePath).toLowerCase()) {
+    case ".flac": return "audio/flac";
+    case ".m4a": return "audio/mp4";
+    case ".wav": return "audio/wav";
+    case ".ogg": return "audio/ogg";
+    case ".opus": return "audio/opus";
+    default: return "audio/mpeg";
+  }
+}
+
+app.get("/stream", protectedRoute(async (c) =>
+  streamSSE(c, async (stream) => {
+    const unregister = registerSseClient(stream);
+    try {
+      await writeSse(stream, "library.scan-progress", getLibraryScanProgress());
+      await new Promise<void>((resolve) => stream.onAbort(() => resolve()));
+    } finally {
+      unregister();
+    }
+  })
+));
+
+app.get("/image", async (c) => {
+  const mbid = c.req.query("mbid");
+  const imageUrl = c.req.query("url");
+  if (!mbid && !imageUrl) return c.body(null, 400);
+
+  const matched = await findCachedArtwork(mbid, imageUrl);
+  if (matched) {
+    return c.json({ url: `//${c.req.header("host")}/data/cache/${matched}` });
+  }
+  return c.body(null, 404, {
+    "Cache-Control": "no-store",
+    Expires: new Date(Date.now() - 1000).toUTCString(),
+  });
+});
+
+app.post(
+  "/image",
+  bodyLimit({
+    maxSize: 5 * 1024 * 1024 + 16 * 1024,
+    onError: (c) => c.body(null, 413),
+  }),
+  protectedRoute(async (c) => {
+    if (!c.req.header("content-type")?.toLowerCase().startsWith("multipart/form-data;")) {
+      return c.body(null, 400);
+    }
+    let form: Awaited<ReturnType<typeof c.req.parseBody>>;
+    try {
+      form = await c.req.parseBody({ all: true });
+    } catch (error) {
+      logger.warn(`Unable to parse artwork upload: ${error instanceof Error ? error.message : String(error)}`);
+      return c.body(null, 400);
+    }
+    if (Object.keys(form).length !== 1 || !("file" in form)) return c.body(null, 400);
+    const uploaded = form.file;
+    if (
+      !uploaded ||
+      Array.isArray(uploaded) ||
+      typeof uploaded === "string" ||
+      typeof File === "undefined" ||
+      !(uploaded instanceof File)
+    ) {
+      return c.body(null, 400);
+    }
+    try {
+      const cacheName = await cacheArtwork(
+        uploaded.name,
+        uploaded.type,
+        new Uint8Array(await uploaded.arrayBuffer())
+      );
+      logger.info(`Artwork cached as ${cacheName}`);
+      return c.json({ cachename: cacheName }, 201);
+    } catch (error) {
+      if (error instanceof ArtworkUploadError) {
+        logger.warn(`Artwork upload rejected: ${error.message}`);
+        return c.body(null, error.statusCode);
+      }
+      throw error;
+    }
+  })
+);
+app.get("/proxy", protectedRoute(async (c) => {
+  const remote = c.req.query("remote");
+  if (!remote) return c.body(null, 400);
+
+  try {
+    const result = await fetchPublicResource(remote);
+    return c.body(new Uint8Array(result.body), 200, {
+      "Content-Type": result.contentType,
+      "Content-Length": String(result.body.length),
+      "X-Content-Type-Options": "nosniff",
+    });
+  } catch (error) {
+    const status = error instanceof ProxyError ? error.statusCode : 502;
+    logger.warn(
+      `Proxy request to ${safeProxyHost(remote)} failed: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return c.body(null, status as 400 | 413 | 415 | 502);
+  }
+}));
+app.get("/version", (c) => c.json({ version: pkg.version }));
+
+function safeProxyHost(remote: string): string {
+  try {
+    return new URL(remote).hostname;
+  } catch {
+    return "invalid target";
+  }
+}
+
+const playbackStub = () => async (c: Context) => c.json({ error: { code: "UNSUPPORTED_OPERATION", message: "DLNA playback is not implemented" } }, 501);
+app.get("/api/playback/targets", protectedRoute(playbackStub()));
+app.post("/api/playback/discover", protectedRoute(playbackStub()));
+app.put("/api/playback/targets/:targetId/media", protectedRoute(playbackStub()));
+app.post("/api/playback/targets/:targetId/play", protectedRoute(playbackStub()));
+app.post("/api/playback/targets/:targetId/pause", protectedRoute(playbackStub()));
+app.post("/api/playback/targets/:targetId/stop", protectedRoute(playbackStub()));
+app.put("/api/playback/targets/:targetId/position", protectedRoute(playbackStub()));
+app.put("/api/playback/targets/:targetId/volume", protectedRoute(playbackStub()));
+app.get("/api/playback/targets/:targetId/state", protectedRoute(playbackStub()));
+
+app.use("*", serveStatic({ root: "./public" }));
+app.notFound((c) => c.text("Not Found", 404));
+
+export const startup = () => {
+  getJwtSecret();
+  const port = Number(process.env.PORT || 16882);
+  if (!doKeysExist()) void generateKeys();
+  if (process.env.USESSL === "true") {
+    serve(
+      {
+        fetch: app.fetch,
+        port,
+        createServer: https.createServer,
+        serverOptions: {
+          key: fs.readFileSync(process.env.SSLKEY ?? "", "utf8"),
+          cert: fs.readFileSync(process.env.SSLCERT ?? "", "utf8"),
+        },
+      },
+      (address) => {
+        logger.info(
+          `node mp3stream ${pkg.version} is set-up and running in HTTPS mode on port ${address.port}`
+        );
+      }
+    );
+  } else {
+    serve({ fetch: app.fetch, port }, (address) => {
+      logger.info(
+        `node mp3stream ${pkg.version} is set-up and running in HTTP mode on port ${address.port}`
+      );
+    });
+  }
+};
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) startup();

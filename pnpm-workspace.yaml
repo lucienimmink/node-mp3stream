@@ -1,0 +1,2 @@
+patchedDependencies:
+  scanner.py@2.3.0: patches/scanner.py@2.3.0.patch
