@@ -48,6 +48,8 @@ after(() => {
 test("version is public", async () => {
   const response = await app.request("/version");
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "public, max-age=0");
+  assert.ok(response.headers.has("Expires"));
   assert.equal((await response.json()).version, "6.0.0");
 });
 
@@ -99,6 +101,8 @@ test("proxy route rejects restricted targets without returning 501", async () =>
     headers: { Authorization: `Bearer ${token}` },
   });
   assert.equal(response.status, 400);
+  assert.equal(response.headers.get("Cache-Control"), "public, max-age=0");
+  assert.ok(response.headers.has("Expires"));
 });
 
 test("artwork upload makes an MBID-addressable cache entry", async () => {
@@ -139,6 +143,37 @@ test("artwork lookup returns 404 when an MBID is not cached", async () => {
   const response = await app.request(`/image?mbid=${randomUUID()}`);
   assert.equal(response.status, 404);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
+});
+
+test("static artwork and JSON files have appropriate cache headers", async () => {
+  const imageName = `${randomUUID()}.jpg`;
+  const imagePath = path.join(process.cwd(), "public", "data", "cache", imageName);
+  writeFileSync(imagePath, "image");
+
+  try {
+    const imageResponse = await app.request(`/data/cache/${imageName}`);
+    assert.equal(imageResponse.status, 200);
+    assert.equal(
+      imageResponse.headers.get("Cache-Control"),
+      "public, max-age=31536000, immutable"
+    );
+    assert.ok(
+      Date.parse(imageResponse.headers.get("Expires") ?? "") >
+        Date.now() + 364 * 24 * 60 * 60 * 1000
+    );
+
+    const jsonResponse = await app.request("/data/node-music.json");
+    assert.equal(jsonResponse.status, 200);
+    assert.equal(jsonResponse.headers.get("Cache-Control"), "public, max-age=0");
+    assert.ok(jsonResponse.headers.has("Expires"));
+
+    const progressResponse = await app.request("/data/progress.txt");
+    assert.equal(progressResponse.status, 200);
+    assert.equal(progressResponse.headers.get("Cache-Control"), "public, max-age=0");
+    assert.ok(progressResponse.headers.has("Expires"));
+  } finally {
+    rmSync(imagePath, { force: true });
+  }
 });
 
 test("rescan is not accepted when scanner configuration is missing", async () => {

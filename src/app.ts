@@ -33,6 +33,22 @@ const logger = createLogger("app");
 
 app.use("*", rejectLegacyJwt);
 app.use("*", cors);
+app.use("*", async (c, next) => {
+  const requestPath = c.req.path;
+  if (
+    requestPath === "/" ||
+    requestPath === "/version" ||
+    requestPath === "/public-key" ||
+    requestPath === "/proxy" ||
+    requestPath.endsWith("/node-music.json") ||
+    requestPath.endsWith("/index.html") ||
+    requestPath.endsWith("/progress.txt")
+  ) {
+    c.header("Cache-Control", "public, max-age=0");
+    c.header("Expires", new Date().toUTCString());
+  }
+  await next();
+});
 
 app.onError((error, c) => errorResponse(error, c));
 
@@ -276,6 +292,21 @@ app.put("/api/playback/targets/:targetId/position", protectedRoute(playbackStub(
 app.put("/api/playback/targets/:targetId/volume", protectedRoute(playbackStub()));
 app.get("/api/playback/targets/:targetId/state", protectedRoute(playbackStub()));
 
+app.use("*", async (c, next) => {
+  await next();
+  const requestPath = c.req.path;
+  if (
+    c.res.status !== 200 ||
+    requestPath === "/" ||
+    requestPath.endsWith("/node-music.json") ||
+    requestPath.endsWith("/index.html") ||
+    requestPath.endsWith("/progress.txt")
+  ) return;
+
+  const expires = new Date(Date.now() + 31536000 * 1000);
+  c.header("Cache-Control", "public, max-age=31536000, immutable");
+  c.header("Expires", expires.toUTCString());
+});
 app.use("*", serveStatic({ root: "./public" }));
 app.notFound((c) => c.text("Not Found", 404));
 
