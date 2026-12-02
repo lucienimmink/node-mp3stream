@@ -168,6 +168,10 @@ test("SSE sends initial progress and broadcasts named progress events", async ()
   });
   assert.equal(response.status, 200);
   assert.ok(response.body);
+  assert.equal(response.headers.get("Content-Type"), "text/event-stream");
+  assert.equal(response.headers.get("Connection"), null);
+  assert.equal(response.headers.get("Transfer-Encoding"), null);
+  assert.equal(response.headers.get("X-Accel-Buffering"), "no");
 
   const reader = response.body.getReader();
   try {

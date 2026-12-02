@@ -153,17 +153,28 @@ function getMimeType(filePath: string): string {
   }
 }
 
-app.get("/stream", protectedRoute(async (c) =>
-  streamSSE(c, async (stream) => {
+app.get("/stream", protectedRoute(async (c) => {
+  const response = streamSSE(c, async (stream) => {
     const unregister = registerSseClient(stream);
+    const keepAlive = setInterval(() => {
+      void stream.write(": keep-alive\n\n");
+    }, 15_000);
+    keepAlive.unref();
     try {
       await writeSse(stream, "library.scan-progress", getLibraryScanProgress());
       await new Promise<void>((resolve) => stream.onAbort(() => resolve()));
     } finally {
+      clearInterval(keepAlive);
       unregister();
     }
-  })
-));
+  });
+  const headers = new Headers(response.headers);
+  headers.delete("Connection");
+  headers.delete("Transfer-Encoding");
+  headers.set("Cache-Control", "no-cache, no-transform");
+  headers.set("X-Accel-Buffering", "no");
+  return new Response(response.body, { status: response.status, headers });
+}));
 
 app.get("/image", async (c) => {
   const mbid = c.req.query("mbid");
