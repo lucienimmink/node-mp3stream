@@ -2,8 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   fetchPublicResource,
+  isAllowedContentType,
   parseProxyUrl,
 } from "../../src/modules/proxy.ts";
+
+test("proxy accepts RSS and XML media types but continues to reject HTML", () => {
+  assert.equal(isAllowedContentType("text/xml"), true);
+  assert.equal(isAllowedContentType("application/rss+xml"), true);
+  assert.equal(isAllowedContentType("application/atom+xml"), true);
+  assert.equal(isAllowedContentType("text/html"), false);
+});
 
 test("proxy accepts public HTTP API URLs with encoded query parameters", () => {
   const url = parseProxyUrl(

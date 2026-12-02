@@ -8,6 +8,12 @@ import type { IncomingMessage } from "node:http";
 const maxResponseSize = 5 * 1024 * 1024;
 const allowedContentTypes =
   /^image\/(jpeg|png|gif|webp|avif|bmp|tiff|x-icon)$/;
+const allowedFeedContentTypes = new Set([
+  "application/atom+xml",
+  "application/rss+xml",
+  "application/xml",
+  "text/xml",
+]);
 const blockedIPv4Addresses = new BlockList();
 const blockedIPv6Addresses = new BlockList();
 const globalIPv6Addresses = new BlockList();
@@ -60,6 +66,14 @@ export class ProxyError extends Error {
     super(message);
     this.statusCode = statusCode;
   }
+}
+
+export function isAllowedContentType(contentType: string): boolean {
+  return (
+    contentType === "application/json" ||
+    allowedContentTypes.test(contentType) ||
+    allowedFeedContentTypes.has(contentType)
+  );
 }
 
 interface ResolvedAddress {
@@ -181,10 +195,7 @@ export async function fetchPublicResource(remote: string): Promise<ProxyResponse
     ?.split(";")[0]
     ?.trim()
     .toLowerCase();
-  if (
-    !contentType ||
-    (contentType !== "application/json" && !allowedContentTypes.test(contentType))
-  ) {
+  if (!contentType || !isAllowedContentType(contentType)) {
     response.resume();
     throw new ProxyError("Remote response has an unsupported content type", 415);
   }
