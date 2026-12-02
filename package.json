@@ -43,7 +43,6 @@
     "docker:build": "docker build -t jsmusicdb/node-mp3stream:latest .",
     "docker:run": "docker run --mount source=music-share,target=/mnt/music --mount source=jsmusicdb-data,target=/app/public/data -p 16882:16882 jsmusicdb/node-mp3stream:latest",
     "docker:push": "docker push jsmusicdb/node-mp3stream:latest",
-    "version": "pnpm run docker:build && pnpm run docker:push",
     "postversion": "git push && git push --tags"
   },
   "devDependencies": {
