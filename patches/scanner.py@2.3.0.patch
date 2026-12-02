@@ -1,0 +1,48 @@
+diff --git a/scanner.py b/scanner.py
+index 12c92e6fa940f97763277ac6fad01d9628e2bef0..f71030ff83a6b6b3619495c23bbd8a42efccd74b 100644
+--- a/scanner.py
++++ b/scanner.py
+@@ -77,8 +77,8 @@ def parseMP3(filename):
+             updateInfo()
+             jsonFile.append(
+                 json.dumps(track.__dict__, sort_keys=True, indent=2))
+-    except MutagenError:
+-        print("Error occured")
++    except MutagenError as error:
++        print(f"Error occurred while processing '{filename}': {error}", file=sys.stderr)
+ 
+ 
+ def parseFlac(filename):
+@@ -90,8 +90,8 @@ def parseFlac(filename):
+             updateInfo()
+             jsonFile.append(
+                 json.dumps(track.__dict__, sort_keys=True, indent=2))
+-    except MutagenError:
+-        print("Error occured")
++    except MutagenError as error:
++        print(f"Error occurred while processing '{filename}': {error}", file=sys.stderr)
+ 
+ 
+ def parseM4A(filename):
+@@ -103,8 +103,8 @@ def parseM4A(filename):
+             updateInfo()
+             jsonFile.append(
+                 json.dumps(track.__dict__, sort_keys=True, indent=2))
+-    except MutagenError:
+-        print("Error occured")
++    except MutagenError as error:
++        print(f"Error occurred while processing '{filename}': {error}", file=sys.stderr)
+ 
+ 
+ def parseOgg(filename):
+@@ -116,8 +116,8 @@ def parseOgg(filename):
+             updateInfo()
+             jsonFile.append(
+                 json.dumps(track.__dict__, sort_keys=True, indent=2))
+-    except MutagenError:
+-        print("Error occured")
++    except MutagenError as error:
++        print(f"Error occurred while processing '{filename}': {error}", file=sys.stderr)
+ 
+ allfiles = find_files(rootpath, '*.mp3')
+ allfilesflac = find_files(rootpath, '*.flac')

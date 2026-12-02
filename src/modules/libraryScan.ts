@@ -128,7 +128,7 @@ export async function startLibraryScan(
   child.stdout?.setEncoding("utf8");
   child.stdout?.on("data", (chunk: string) => logger.info(chunk.trimEnd()));
   child.stderr?.setEncoding("utf8");
-  child.stderr?.on("data", (chunk: string) => logger.warn(chunk.trimEnd()));
+  child.stderr?.on("data", (chunk: string) => logger.error(chunk.trimEnd()));
 
   child.once("error", (error) => {
     if (activeScan !== child) return;
