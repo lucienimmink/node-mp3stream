@@ -95,7 +95,7 @@ export async function startLibraryScan(
   const musicPath = process.env.MUSICPATH;
   const databasePath = process.env.MUSICDB;
   if (!musicPath || !databasePath) {
-    throw new Error("MUSICPATH and MUSICDB must be configured before scanning");
+    throw new Error(`MUSICPATH (${musicPath || "not set"}) and MUSICDB (${databasePath || "not set"}) must be configured before scanning`);
   }
 
   const python =

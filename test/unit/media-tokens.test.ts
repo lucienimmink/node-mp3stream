@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -32,7 +33,7 @@ test("media resources accept Windows path separators", async () => {
     mkdirSync(path.dirname(filePath), { recursive: true });
     writeFileSync(filePath, "media");
     const resource = await createMediaResource(relativePath);
-    assert.equal(resource.filePath, filePath);
+    assert.equal(resource.filePath, await realpath(filePath));
   } finally {
     if (previousMusicPath === undefined) delete process.env.MUSICPATH;
     else process.env.MUSICPATH = previousMusicPath;
