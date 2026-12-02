@@ -1,4 +1,4 @@
-FROM node:26.13.1-alpine
+FROM node:26.14.0-alpine
 
 RUN npm install --global pnpm@12.16.1
 
