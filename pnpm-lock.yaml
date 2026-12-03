@@ -162,9 +162,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  scanner.py@2.3.0: 4a4427a071edad4919cd97f848a5d24ebb9a4f34e94aae5c7730550cb90065f6
-
 importers:
 
   .:
@@ -212,8 +209,8 @@ importers:
         specifier: ^2.4.2
         version: 2.4.2
       scanner.py:
-        specifier: ^2.3.0
-        version: 2.3.0(patch_hash=4a4427a071edad4919cd97f848a5d24ebb9a4f34e94aae5c7730550cb90065f6)
+        specifier: ^2.3.1
+        version: 2.3.1
       sqlite-tag-spawned:
         specifier: ^0.7.1
         version: 0.7.1
@@ -228,8 +225,8 @@ importers:
         version: 2.9.1
     devDependencies:
       '@redocly/cli':
-        specifier: ^2.86.0
-        version: 2.86.0
+        specifier: ^2.87.0
+        version: 2.87.0
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -242,12 +239,12 @@ importers:
 
 packages:
 
-  '@babel/code-frame@7.29.7':
-    resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
+  '@babel/code-frame@7.29.17':
+    resolution: {integrity: sha512-IdlVpcDeoDATtN2cfmnVk0A4XJKhu7SlpGuSaiOFdko09YC1MD07WokWUSEdw5R2o4o8VObX2LzViQW6VXnzkA==}
     engines: {node: '>=6.9.0'}
 
-  '@babel/helper-validator-identifier@7.29.7':
-    resolution: {integrity: sha512-qehxGkRj55h/ff8EMaJ+cYhyaKlHIxqYDn682wQD7RNp9UujOQsHog2uS0r2vzr4pW+sXf90NeeayjcNaX3fFg==}
+  '@babel/helper-validator-identifier@7.29.17':
+    resolution: {integrity: sha512-AG+olLB+teKhkQ2WYJeaZqJwNLjtWTz1waQIP/tEYITzVzpdHLP7IXx2c/bH2JTsNCgvWlkqdCv91xcb8lul8Q==}
     engines: {node: '>=6.9.0'}
 
   '@colors/colors@1.6.0':
@@ -292,8 +289,8 @@ packages:
   '@redocly/ajv@8.11.2':
     resolution: {integrity: sha512-io1JpnwtIcvojV7QKDUSIuMN/ikdOUd1ReEnUnMKGfDVridQZ31J0MmIuqwuRjWDZfmvr+Q0MqCcfHM2gTivOg==}
 
-  '@redocly/cli@2.86.0':
-    resolution: {integrity: sha512-Nqe9BVBCpPgA+QS6DlSHEhKeuspq0nwgsR5PqWcqOYCBOJW07oM0q+ds33mH4Y+JqKa/ieYyBrjcgLKIYMuDWA==}
+  '@redocly/cli@2.87.0':
+    resolution: {integrity: sha512-A9JrwT846WC6ONTtkvxzxE1TXJjMqZQrDRcSTA9VOq9IZyt7oi/W5R+fgLc/aD7MdaQAe8V4s6ogBslAxtiSyQ==}
     engines: {node: '>=22.12.0 || >=20.19.0 <21.0.0', npm: '>=10'}
     hasBin: true
 
@@ -623,8 +620,8 @@ packages:
     resolution: {integrity: sha512-b3rppTKm9T+PsVCBEOUR46GWI7fdOs00VKZ1+9c1EWDaDMvjQc6tUwuFyIprgGgTcWoVHSKrU8H31ZHA2e0RHA==}
     engines: {node: '>=10'}
 
-  scanner.py@2.3.0:
-    resolution: {integrity: sha512-l5XyRuv+7mAbp+kPlKMGZWX9tUyfW/eRo0sctln7CQux5bhiuq4yFktBLKAXyZkJbd9NgpOa6JZ6Q0a4p+QHow==}
+  scanner.py@2.3.1:
+    resolution: {integrity: sha512-r4sSIcdfyGQyvvtYKSTZtkkV6cfZkfPz1vkwBHI/AZNz6E6V/8LwnAdv+gWeKpqQbS88JAgo9VRv6DHbeYxcYg==}
 
   sisteransi@1.0.5:
     resolution: {integrity: sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg==}
@@ -714,13 +711,13 @@ packages:
 
 snapshots:
 
-  '@babel/code-frame@7.29.7':
+  '@babel/code-frame@7.29.17':
     dependencies:
-      '@babel/helper-validator-identifier': 7.29.7
+      '@babel/helper-validator-identifier': 7.29.17
       js-tokens: 4.0.0
       picocolors: 1.1.1
 
-  '@babel/helper-validator-identifier@7.29.7': {}
+  '@babel/helper-validator-identifier@7.29.17': {}
 
   '@colors/colors@1.6.0': {}
 
@@ -759,7 +756,7 @@ snapshots:
       require-from-string: 2.0.2
       uri-js-replace: 1.0.3
 
-  '@redocly/cli@2.86.0': {}
+  '@redocly/cli@2.87.0': {}
 
   '@redocly/config@0.22.0': {}
 
@@ -1029,7 +1026,7 @@ snapshots:
 
   parse-json@8.3.0:
     dependencies:
-      '@babel/code-frame': 7.29.7
+      '@babel/code-frame': 7.29.17
       index-to-position: 1.2.0
       type-fest: 4.41.0
 
@@ -1071,7 +1068,7 @@ snapshots:
 
   safe-stable-stringify@2.5.0: {}
 
-  scanner.py@2.3.0(patch_hash=4a4427a071edad4919cd97f848a5d24ebb9a4f34e94aae5c7730550cb90065f6): {}
+  scanner.py@2.3.1: {}
 
   sisteransi@1.0.5: {}
 
