@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import YAML from "yaml";
 import type { Context, Next } from "hono";
 import * as Ajv2020Module from "ajv/dist/2020.js";
 import * as addFormatsModule from "ajv-formats";
@@ -9,7 +8,7 @@ const Ajv2020 = Ajv2020Module.default as unknown as new (options: { allErrors: b
 };
 const addFormats = addFormatsModule.default as unknown as (validator: unknown) => void;
 
-const document = YAML.parse(fs.readFileSync("./api-spec/openapi.yaml", "utf8")) as any;
+const document = JSON.parse(fs.readFileSync(new URL("../generated/openapi/openapi.json", import.meta.url), "utf8")) as any;
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 addFormats(ajv);
 
