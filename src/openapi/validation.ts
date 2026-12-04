@@ -20,11 +20,15 @@ export async function rejectLegacyJwt(c: Context, next: Next) {
 }
 
 export function validateJsonBody(operationId: string) {
+  const operation = Object.values(document.paths as Record<string, any>)
+    .flatMap((pathItem: any) => ["get", "post", "put", "delete", "patch"].map((method) => pathItem[method]).filter(Boolean))
+    .find((operation: any) => operation.operationId === operationId);
+  const requestBody = operation?.requestBody;
+  const schema = requestBody?.content?.["application/json"]?.schema;
+  // Compile once per route: compiling per request re-processes the whole spec and grows Ajv's cache without bound.
+  const validate = schema ? ajv.compile({ ...document, ...schema }) : undefined;
+
   return async (c: Context, next: Next) => {
-    const operation = Object.values(document.paths as Record<string, any>)
-      .flatMap((pathItem: any) => ["get", "post", "put", "delete", "patch"].map((method) => pathItem[method]).filter(Boolean))
-      .find((operation: any) => operation.operationId === operationId);
-    const requestBody = operation?.requestBody;
     if (!requestBody) return next();
     const contentType = c.req.header("content-type")?.split(";")[0];
     if (contentType !== "application/json" || !c.req.raw.body) {
@@ -36,9 +40,7 @@ export function validateJsonBody(operationId: string) {
     } catch {
       return c.json({ error: { code: "INVALID_REQUEST", message: "Invalid JSON body" } }, 400);
     }
-    const schema = requestBody.content?.["application/json"]?.schema;
-    if (schema) {
-      const validate = ajv.compile({ ...document, ...schema });
+    if (validate) {
       if (!validate(body)) {
         return c.json({ error: { code: "INVALID_REQUEST", message: "Request body does not match the API contract" } }, 400);
       }

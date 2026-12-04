@@ -45,8 +45,15 @@ export async function createMediaResource(requestPath: string): Promise<MediaRes
   if (!fileStat.isFile()) throw new Error("NOT_FOUND");
   const token = randomBytes(24).toString("base64url");
   const resource = { id: randomBytes(4).toString("hex"), token, filePath: realFile, expiresAt: new Date(Date.now() + lifetimeMs) };
+  pruneExpired();
   resources.set(token, resource);
   return resource;
+}
+
+function pruneExpired(now = Date.now()) {
+  for (const [key, resource] of resources) {
+    if (resource.expiresAt.getTime() <= now) resources.delete(key);
+  }
 }
 
 export function consumeMediaToken(token: string): MediaResource | null {
