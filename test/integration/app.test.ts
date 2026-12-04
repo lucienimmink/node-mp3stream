@@ -50,7 +50,7 @@ test("version is public", async () => {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "public, max-age=0");
   assert.ok(response.headers.has("Expires"));
-  assert.equal((await response.json()).version, "6.0.0");
+  assert.equal((await response.json()).version, "6.0.1");
 });
 
 test("legacy jwt query parameter is rejected", async () => {
