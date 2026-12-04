@@ -4,6 +4,18 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const refreshLifetimeMs = 30 * 24 * 60 * 60 * 1000;
+// Lives in the persistent public/data volume; denySecureFiles keeps it unreachable over HTTP.
+const defaultDatabasePath = path.resolve("./public/data/secure/refresh-tokens.db");
+const legacyDatabasePath = path.resolve("./data/refresh-tokens.db");
+
+/** One-time move of a database from the old, non-persistent ./data location, keeping existing sessions. */
+function migrateLegacyDatabase(databasePath: string): void {
+  if (databasePath !== defaultDatabasePath || fs.existsSync(databasePath) || !fs.existsSync(legacyDatabasePath)) return;
+  fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
+  for (const suffix of ["", "-wal", "-shm"]) {
+    if (fs.existsSync(legacyDatabasePath + suffix)) fs.renameSync(legacyDatabasePath + suffix, databasePath + suffix);
+  }
+}
 
 export interface RotatedRefreshToken {
   username: string;
@@ -17,7 +29,8 @@ function hashToken(token: string): string {
 export class RefreshTokenStore {
   private readonly database: DatabaseSync;
 
-  constructor(databasePath = path.resolve("./data/refresh-tokens.db")) {
+  constructor(databasePath = defaultDatabasePath) {
+    migrateLegacyDatabase(databasePath);
     fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
     this.database = new DatabaseSync(databasePath);
     this.database.exec(`
@@ -83,7 +96,7 @@ let refreshTokenStore: RefreshTokenStore | undefined;
 
 function getRefreshTokenStore(): RefreshTokenStore {
   refreshTokenStore ??= new RefreshTokenStore(
-    process.env.REFRESH_TOKEN_DB || path.resolve("./data/refresh-tokens.db")
+    process.env.REFRESH_TOKEN_DB || defaultDatabasePath
   );
   return refreshTokenStore;
 }

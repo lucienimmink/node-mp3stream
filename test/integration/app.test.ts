@@ -2,7 +2,7 @@ import test from "node:test";
 import { after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -306,4 +306,51 @@ test("CORS allows requests from all origins", async () => {
   });
   assert.equal(getResponse.status, 200);
   assert.equal(getResponse.headers.get("Access-Control-Allow-Origin"), "*");
+});
+
+test("files in public/data/secure can never be fetched over HTTP", async () => {
+  const secureDirectory = path.resolve("./public/data/secure");
+  const dataDirectory = path.resolve("./public/data");
+  const id = randomUUID();
+  const secretName = `test-secret-${id}.txt`;
+  const publicName = `test-public-${id}.txt`;
+  const linkName = `test-link-${id}`;
+  mkdirSync(secureDirectory, { recursive: true });
+  writeFileSync(path.join(secureDirectory, secretName), "top secret");
+  writeFileSync(path.join(dataDirectory, publicName), "public");
+  symlinkSync(secureDirectory, path.join(dataDirectory, linkName), "dir");
+
+  try {
+    const control = await app.request(`/data/${publicName}`);
+    assert.equal(control.status, 200, "ordinary public files are still served");
+
+    const attempts = [
+      `/data/secure/${secretName}`,
+      "/data/secure",
+      "/data/secure/",
+      "/data/secure/jwt-secret",
+      "/data/secure/users.db",
+      `/data/SECURE/${secretName}`,
+      `/data/%73ecure/${secretName}`,
+      `/data%2Fsecure%2F${secretName}`,
+      `/data/%2573ecure/${secretName}`,
+      `/data/cache/../secure/${secretName}`,
+      `/data/cache/%2e%2e/secure/${secretName}`,
+      `/data/secure\\${secretName}`,
+      `/data//secure/${secretName}`,
+      `/data/./secure/${secretName}`,
+      `/data/${linkName}/${secretName}`,
+    ];
+    for (const attempt of attempts) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await app.request(attempt, { method });
+        assert.equal(response.status, 404, `${method} ${attempt} must be refused`);
+        if (method === "GET") assert.doesNotMatch(await response.text(), /top secret/);
+      }
+    }
+  } finally {
+    rmSync(path.join(secureDirectory, secretName), { force: true });
+    rmSync(path.join(dataDirectory, publicName), { force: true });
+    rmSync(path.join(dataDirectory, linkName), { force: true });
+  }
 });

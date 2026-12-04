@@ -13,6 +13,7 @@ import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import pkg from "../package.json" with { type: "json" };
 import { cors } from "./middleware/cors.ts";
+import { denySecureFiles } from "./middleware/denySecureFiles.ts";
 import { bearerAuth } from "./middleware/bearerAuth.ts";
 import { errorResponse } from "./middleware/errorHandler.ts";
 import { rejectLegacyJwt, validateJsonBody } from "./openapi/validation.ts";
@@ -31,6 +32,7 @@ import { UnsupportedOperationError } from "./domain/errors.ts";
 export const app = new Hono();
 const logger = createLogger("app");
 
+app.use("*", denySecureFiles);
 app.use("*", rejectLegacyJwt);
 app.use("*", cors);
 app.use("*", async (c, next) => {
