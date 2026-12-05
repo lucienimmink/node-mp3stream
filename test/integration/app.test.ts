@@ -2,7 +2,7 @@ import test from "node:test";
 import { after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -147,8 +147,24 @@ test("artwork lookup returns 404 when an MBID is not cached", async () => {
 
 test("static artwork and JSON files have appropriate cache headers", async () => {
   const imageName = `${randomUUID()}.jpg`;
-  const imagePath = path.join(process.cwd(), "public", "data", "cache", imageName);
+  const dataDirectory = path.join(process.cwd(), "public", "data");
+  const imagePath = path.join(dataDirectory, "cache", imageName);
+  mkdirSync(path.dirname(imagePath), { recursive: true });
   writeFileSync(imagePath, "image");
+
+  // These files are gitignored, so they are absent on a clean checkout (CI).
+  // Create them only when missing and remove only what this test created.
+  const createdFixtures: string[] = [];
+  for (const [name, content] of [
+    ["node-music.json", "{}"],
+    ["progress.txt", "0"],
+  ] as const) {
+    const fixturePath = path.join(dataDirectory, name);
+    if (!existsSync(fixturePath)) {
+      writeFileSync(fixturePath, content);
+      createdFixtures.push(fixturePath);
+    }
+  }
 
   try {
     const imageResponse = await app.request(`/data/cache/${imageName}`);
@@ -173,6 +189,7 @@ test("static artwork and JSON files have appropriate cache headers", async () =>
     assert.ok(progressResponse.headers.has("Expires"));
   } finally {
     rmSync(imagePath, { force: true });
+    for (const fixturePath of createdFixtures) rmSync(fixturePath, { force: true });
   }
 });
 
