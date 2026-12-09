@@ -19,7 +19,7 @@
     "dotenv": "^18.0.10",
     "duration-format": "^0.0.2",
     "fs-walk": "^0.0.2",
-    "hono": "^4.13.23",
+    "hono": "^4.13.24",
     "prompts": "^2.4.2",
     "scanner.py": "^2.3.1",
     "sqlite-tag-spawned": "^0.7.1",
@@ -46,7 +46,7 @@
     "postversion": "git push && git push --tags"
   },
   "devDependencies": {
-    "@redocly/cli": "^2.87.0",
+    "@redocly/cli": "^2.88.0",
     "@types/node": "^26.6.11",
     "openapi-typescript": "^7.13.0",
     "typescript": "7.0.2"

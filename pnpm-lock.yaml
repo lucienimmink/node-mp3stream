@@ -189,7 +189,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: ^2.1.11
-        version: 2.1.11(hono@4.13.23)
+        version: 2.1.11(hono@4.13.24)
       '@peculiar/webcrypto':
         specifier: ^2.0.0
         version: 2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0))
@@ -224,8 +224,8 @@ importers:
         specifier: ^0.0.2
         version: 0.0.2
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.24
+        version: 4.13.24
       prompts:
         specifier: ^2.4.2
         version: 2.4.2
@@ -246,8 +246,8 @@ importers:
         version: 2.9.1
     devDependencies:
       '@redocly/cli':
-        specifier: ^2.87.0
-        version: 2.87.0
+        specifier: ^2.88.0
+        version: 2.88.0
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -310,16 +310,16 @@ packages:
   '@redocly/ajv@8.11.2':
     resolution: {integrity: sha512-io1JpnwtIcvojV7QKDUSIuMN/ikdOUd1ReEnUnMKGfDVridQZ31J0MmIuqwuRjWDZfmvr+Q0MqCcfHM2gTivOg==}
 
-  '@redocly/cli@2.87.0':
-    resolution: {integrity: sha512-A9JrwT846WC6ONTtkvxzxE1TXJjMqZQrDRcSTA9VOq9IZyt7oi/W5R+fgLc/aD7MdaQAe8V4s6ogBslAxtiSyQ==}
+  '@redocly/cli@2.88.0':
+    resolution: {integrity: sha512-Rto7RP7xsSkF9sYgnk8guexZ0e+nhKv9nwe04t4mIffQkxz9Dv4X1fgxwdk4FGTdassBrD2Hr+aFHvor74YfFg==}
     engines: {node: '>=22.12.0 || >=20.19.0 <21.0.0', npm: '>=10'}
     hasBin: true
 
   '@redocly/config@0.22.0':
     resolution: {integrity: sha512-gAy93Ddo01Z3bHuVdPWfCwzgfaYgMdaZPcfL7JZ7hWJoK9V0lXDbigTWkhiPFAaLWzbOJ+kbUQG1+XwIm0KRGQ==}
 
-  '@redocly/openapi-core@1.34.24':
-    resolution: {integrity: sha512-jDFMu4zirFVOF9nEWCT31s7OzzVhkxZkb4lO3yZhkdPXAOspLo10ED9thVgm6gtI0dJBTLa+mNP0IYeZpVSYGA==}
+  '@redocly/openapi-core@1.34.25':
+    resolution: {integrity: sha512-f4X045YvM+H2q7C3yyeyNSxBXtAipqA0PVDztV5/TgBTIrvi2HwHxZB4XK19Yuc+q6Vpkx47ejFNODGmSd631g==}
     engines: {node: '>=18.17.0', npm: '>=9.5.0'}
 
   '@so-ric/colorspace@1.1.6':
@@ -607,8 +607,8 @@ packages:
     resolution: {integrity: sha512-eSmmWE5bZTK2Nou4g0AI3zZ9rswp7GRKoKXS1BLUkvPviOqs4YTN1djQIqrXy9k5gEtdLPy86JjRwsNM9tnDcA==}
     engines: {node: '>=0.10.0'}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+  hono@4.13.24:
+    resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
     engines: {node: '>=16.9.0'}
 
   https-proxy-agent@7.0.6:
@@ -663,8 +663,8 @@ packages:
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
 
-  js-yaml@4.3.2:
-    resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
+  js-yaml@4.3.3:
+    resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
     hasBin: true
 
   json-schema-traverse@1.0.0:
@@ -873,9 +873,9 @@ snapshots:
       enabled: 2.0.0
       kuler: 2.0.0
 
-  '@hono/node-server@2.1.11(hono@4.13.23)':
+  '@hono/node-server@2.1.11(hono@4.13.24)':
     dependencies:
-      hono: 4.13.23
+      hono: 4.13.24
 
   '@peculiar/asn1-schema@3.1.0(asn1js@4.1.0)':
     dependencies:
@@ -900,18 +900,18 @@ snapshots:
       require-from-string: 2.0.2
       uri-js-replace: 1.0.3
 
-  '@redocly/cli@2.87.0': {}
+  '@redocly/cli@2.88.0': {}
 
   '@redocly/config@0.22.0': {}
 
-  '@redocly/openapi-core@1.34.24(supports-color@10.2.2)':
+  '@redocly/openapi-core@1.34.25(supports-color@10.2.2)':
     dependencies:
       '@redocly/ajv': 8.11.2
       '@redocly/config': 0.22.0
       colorette: 1.4.0
       https-proxy-agent: 7.0.6(supports-color@10.2.2)
       js-levenshtein: 1.1.6
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       minimatch: 5.1.9
       pluralize: 8.0.0
       yaml-ast-parser: 0.0.43
@@ -1132,7 +1132,7 @@ snapshots:
     dependencies:
       parse-passwd: 1.0.0
 
-  hono@4.13.23: {}
+  hono@4.13.24: {}
 
   https-proxy-agent@7.0.6(supports-color@10.2.2):
     dependencies:
@@ -1172,7 +1172,7 @@ snapshots:
 
   js-tokens@4.0.0: {}
 
-  js-yaml@4.3.2:
+  js-yaml@4.3.3:
     dependencies:
       argparse: 2.0.1
 
@@ -1220,7 +1220,7 @@ snapshots:
 
   openapi-typescript@7.13.0:
     dependencies:
-      '@redocly/openapi-core': 1.34.24(supports-color@10.2.2)
+      '@redocly/openapi-core': 1.34.25(supports-color@10.2.2)
       ansi-colors: 4.1.3
       change-case: 5.4.4
       parse-json: 8.3.0
