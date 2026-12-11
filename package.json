@@ -14,7 +14,7 @@
     "async": "^3.2.6",
     "bcryptjs": "^3.0.3",
     "busboy": "^1.6.0",
-    "chokidar": "^6.0.0",
+    "chokidar": "^6.0.1",
     "delete": "^1.1.0",
     "dotenv": "^18.0.10",
     "duration-format": "^0.0.2",
@@ -46,8 +46,8 @@
     "postversion": "git push && git push --tags"
   },
   "devDependencies": {
-    "@redocly/cli": "^2.88.0",
-    "@types/node": "^26.6.11",
+    "@redocly/cli": "^2.90.0",
+    "@types/node": "^26.6.12",
     "openapi-typescript": "^7.13.0",
     "typescript": "7.0.2"
   }
