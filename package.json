@@ -46,7 +46,7 @@
     "postversion": "git push && git push --tags"
   },
   "devDependencies": {
-    "@redocly/cli": "2.90.0",
+    "@redocly/cli": "2.91.0",
     "@types/node": "26.6.12",
     "openapi-typescript": "7.13.0",
     "typescript": "7.0.2"
