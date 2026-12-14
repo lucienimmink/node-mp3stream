@@ -6,15 +6,21 @@
     ":dependencyDashboard",
     ":semanticCommitsDisabled"
   ],
-  "rangeStrategy": "pin",
+  "rangeStrategy": "bump",
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true
   },
+  "internalChecksFilter": "strict",
   "packageRules": [
     {
-      "description": "Apply patch and minor updates automatically once CI passes",
-      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "description": "pnpm refuses versions younger than 1 day (minimumReleaseAge): wait as long before proposing them",
+      "matchDatasources": ["npm"],
+      "minimumReleaseAge": "1 day"
+    },
+    {
+      "description": "Merge patch and minor updates automatically, only once every CI check passes",
+      "matchUpdateTypes": ["minor", "patch", "digest"],
       "automerge": true
     }
   ]
