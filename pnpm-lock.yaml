@@ -187,7 +187,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.1.11
-        version: 2.1.11(hono@5.0.1)
+        version: 2.1.11(hono@5.0.2)
       '@peculiar/webcrypto':
         specifier: 2.0.0
         version: 2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0))
@@ -219,8 +219,8 @@ importers:
         specifier: 0.0.2
         version: 0.0.2
       hono:
-        specifier: 5.0.1
-        version: 5.0.1
+        specifier: 5.0.2
+        version: 5.0.2
       prompts:
         specifier: 2.4.2
         version: 2.4.2
@@ -241,8 +241,8 @@ importers:
         version: 2.9.1
     devDependencies:
       '@redocly/cli':
-        specifier: 2.90.0
-        version: 2.90.0
+        specifier: 2.91.0
+        version: 2.91.0
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -252,6 +252,15 @@ importers:
       typescript:
         specifier: 7.0.2
         version: 7.0.2
+
+  tools/openapi:
+    devDependencies:
+      openapi-typescript:
+        specifier: 7.13.0
+        version: 7.13.0(typescript@5.9.3)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
 
 packages:
 
@@ -305,8 +314,8 @@ packages:
   '@redocly/ajv@8.11.2':
     resolution: {integrity: sha512-io1JpnwtIcvojV7QKDUSIuMN/ikdOUd1ReEnUnMKGfDVridQZ31J0MmIuqwuRjWDZfmvr+Q0MqCcfHM2gTivOg==}
 
-  '@redocly/cli@2.90.0':
-    resolution: {integrity: sha512-tBvV44avuJZ2ozM2L0Re2pUvSGwwAEcZ74bLYM7kzYiBXn1ejUFNgI2M94HHt+36PjNptiJgbnBo+UvQIfJ8eA==}
+  '@redocly/cli@2.91.0':
+    resolution: {integrity: sha512-3nzMSK2/6Z7xe1DB9auhvpmzVxkdAYlHhNJSvIguMOHhs9nOxv1QPnbYL2M3QKNo1+Q9hWEGMAROCGfaHWL24w==}
     engines: {node: '>=22.13.0', npm: '>=10'}
     hasBin: true
 
@@ -550,8 +559,8 @@ packages:
   fs-walk@0.0.2:
     resolution: {integrity: sha512-JURMv21QJsEOt3Rnyq/8N5ujhtG/b/4lWANzZclr9HkTM5qfUycOChQJByQ8xHH4oP66o+8n5/8fis6SVlus7A==}
 
-  hono@5.0.1:
-    resolution: {integrity: sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw==}
+  hono@5.0.2:
+    resolution: {integrity: sha512-vaAqPgcBs82Oe037YZbFX8gzufCZ6iUQWuRRbAdOI1Gw2CWXaJ0Ytdi0BAFyiKfMn6t7HimkOWtpldE9ne547w==}
     engines: {node: '>=22.12.0'}
 
   https-proxy-agent@7.0.6:
@@ -749,9 +758,9 @@ snapshots:
       enabled: 2.0.0
       kuler: 2.0.0
 
-  '@hono/node-server@2.1.11(hono@5.0.1)':
+  '@hono/node-server@2.1.11(hono@5.0.2)':
     dependencies:
-      hono: 5.0.1
+      hono: 5.0.2
 
   '@peculiar/asn1-schema@3.1.0(asn1js@4.1.0)':
     dependencies:
@@ -776,7 +785,7 @@ snapshots:
       require-from-string: 2.0.2
       uri-js-replace: 1.0.3
 
-  '@redocly/cli@2.90.0': {}
+  '@redocly/cli@2.91.0': {}
 
   '@redocly/config@0.22.0': {}
 
@@ -947,7 +956,7 @@ snapshots:
     dependencies:
       async: 3.2.6
 
-  hono@5.0.1: {}
+  hono@5.0.2: {}
 
   https-proxy-agent@7.0.6(supports-color@10.2.2):
     dependencies:
