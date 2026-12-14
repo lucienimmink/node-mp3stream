@@ -14,6 +14,12 @@
   "internalChecksFilter": "strict",
   "packageRules": [
     {
+      "description": "openapi-typescript needs the TypeScript 5 JS API: keep its private TypeScript on 5.x",
+      "matchFileNames": ["tools/openapi/package.json"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6"
+    },
+    {
       "description": "pnpm refuses versions younger than 1 day (minimumReleaseAge): wait as long before proposing them",
       "matchDatasources": ["npm"],
       "minimumReleaseAge": "1 day"

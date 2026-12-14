@@ -181,8 +181,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-pnpmfileChecksum: sha256-WdXEtdELagIlrhTV/KEuXTZSbRVhVP0thvYmgHzAr7Q=
-
 importers:
 
   .:
@@ -248,12 +246,18 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
-      openapi-typescript:
-        specifier: 7.13.0
-        version: 7.13.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
+
+  tools/openapi:
+    devDependencies:
+      openapi-typescript:
+        specifier: 7.13.0
+        version: 7.13.0(typescript@5.9.3)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
 
 packages:
 
@@ -609,6 +613,8 @@ packages:
   openapi-typescript@7.13.0:
     resolution: {integrity: sha512-EFP392gcqXS7ntPvbhBzbF8TyBA+baIYEm791Hy5YkjDYKTnk/Tn5OQeKm5BIZvJihpp8Zzr4hzx0Irde1LNGQ==}
     hasBin: true
+    peerDependencies:
+      typescript: ^5.x
 
   parse-json@8.3.0:
     resolution: {integrity: sha512-ybiGyvspI+fAoRQbIPRddCcSTV9/LsJbf0e/S85VLowVGzRmokfneg2kwVW/KU5rOXrPSbF1qAKPMgNTqqROQQ==}
@@ -1000,7 +1006,7 @@ snapshots:
     dependencies:
       fn.name: 1.1.0
 
-  openapi-typescript@7.13.0:
+  openapi-typescript@7.13.0(typescript@5.9.3):
     dependencies:
       '@redocly/openapi-core': 1.34.25(supports-color@10.2.2)
       ansi-colors: 4.1.3

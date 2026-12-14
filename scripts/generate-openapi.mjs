@@ -10,7 +10,7 @@ const manifestPath = path.join(outputDirectory, "manifest.json");
 mkdirSync(outputDirectory, { recursive: true });
 execFileSync(
   process.execPath,
-  ["node_modules/openapi-typescript/bin/cli.js", specPath, "--output", outputPath],
+  ["tools/openapi/node_modules/openapi-typescript/bin/cli.js", specPath, "--output", outputPath],
   { stdio: "inherit" }
 );
 
@@ -22,7 +22,7 @@ const specCommit = execFileSync("git", ["-C", "api-spec", "rev-parse", "HEAD"], 
   encoding: "utf8",
 }).trim();
 const generatorPackage = JSON.parse(
-  readFileSync("node_modules/openapi-typescript/package.json", "utf8")
+  readFileSync("tools/openapi/node_modules/openapi-typescript/package.json", "utf8")
 );
 const manifest = {
   specCommit,
