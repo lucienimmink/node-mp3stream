@@ -1,0 +1,9 @@
+{
+  "name": "openapi-tools",
+  "description": "openapi-typescript generates code with the TypeScript 5 JS API (ts.factory), which TypeScript 7 no longer ships. It lives in its own package so it gets TypeScript 5 while the project uses TypeScript 7.",
+  "private": true,
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}
