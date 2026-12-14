@@ -31,17 +31,29 @@ export async function generateJwt(payload: Record<string, unknown>): Promise<str
   return sign({ ...payload, iat: issuedAt, exp: issuedAt + 24 * 60 * 60 }, getJwtSecret(), "HS256");
 }
 
-export async function validateJwt(token: string): Promise<boolean> {
-  if (!token || token.length > 8192) return false;
+async function verifiedPayload(token: string): Promise<Record<string, unknown> | null> {
+  if (!token || token.length > 8192) return null;
   try {
     const decoded = await verify(token, getJwtSecret(), "HS256");
     const now = Math.floor(Date.now() / 1000);
-    return typeof decoded.iat === "number" &&
+    const valid = typeof decoded.iat === "number" &&
       typeof decoded.exp === "number" &&
       decoded.iat <= now &&
       decoded.exp > now &&
       decoded.exp > decoded.iat;
+    return valid ? decoded : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function validateJwt(token: string): Promise<boolean> {
+  return (await verifiedPayload(token)) !== null;
+}
+
+/** The account name in a valid token, or null when the token is not valid. */
+export async function readJwtName(token: string): Promise<string | null> {
+  const payload = await verifiedPayload(token);
+  if (payload === null) return null;
+  return typeof payload.name === "string" ? payload.name : "";
 }

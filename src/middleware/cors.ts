@@ -2,7 +2,7 @@ import type { Context, Next } from "hono";
 
 export async function cors(c: Context, next: Next) {
   c.header("Access-Control-Allow-Origin", "*");
-  c.header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+  c.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   c.header("Access-Control-Allow-Headers", "Content-Type, Authorization, Content-Length");
   if (c.req.method === "OPTIONS") {
     if (c.req.header("access-control-request-private-network") === "true") {

@@ -21,14 +21,16 @@
     "hono": "5.0.2",
     "prompts": "2.4.2",
     "scanner.py": "2.3.1",
-    "sqlite-tag-spawned": "0.7.1",
     "symlink-or-copy": "1.3.1",
     "winston": "3.19.0",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "yauzl": "3.4.0"
   },
   "scripts": {
     "start": "node src/app.ts",
     "dev": "node --watch src/app.ts",
+    "users": "node src/cli/users.ts",
+    "plugins": "node src/cli/plugins.ts",
     "spec:lint": "redocly lint api-spec/openapi.yaml",
     "spec:bundle": "redocly bundle api-spec/openapi.yaml --output src/generated/openapi/openapi.json",
     "spec:generate": "node scripts/generate-openapi.mjs",
@@ -47,6 +49,7 @@
   "devDependencies": {
     "@redocly/cli": "2.91.0",
     "@types/node": "26.6.12",
+    "@types/yauzl": "3.4.0",
     "typescript": "7.0.2"
   }
 }

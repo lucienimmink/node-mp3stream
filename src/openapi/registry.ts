@@ -24,5 +24,10 @@ export const operationImplementations = {
   seekPlaybackTarget: "seekPlaybackTarget",
   setPlaybackTargetVolume: "setPlaybackTargetVolume",
   getPlaybackTargetState: "getPlaybackTargetState",
+  listPlugins: "listPlugins",
+  installPlugin: "installPlugin",
+  setPluginEnabled: "setPluginEnabled",
+  removePlugin: "removePlugin",
+  getPluginFile: "getPluginFile",
   getVersion: "getVersion",
 } satisfies OperationImplementations;
