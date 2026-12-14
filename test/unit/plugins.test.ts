@@ -135,8 +135,11 @@ test("install unpacks the plugin disabled, with plain permissions", withStore(as
   assert.equal(plugin.enabled, false);
   assert.equal(plugin.baseUrl, "/plugins/lyrics/1.0.0/");
   assert.deepEqual(changes, [{ change: "installed", id: "lyrics", version: "1.0.0" }]);
-  assert.equal(statSync(path.join(root, "lyrics", "1.0.0", "lyrics.js")).mode & 0o777, 0o644);
-  assert.equal(statSync(path.join(root, "lyrics", "1.0.0", "pages")).mode & 0o777, 0o755);
+  // Windows has no POSIX permission bits (chmod only toggles read-only), so the modes are only checked on POSIX systems.
+  if (process.platform !== "win32") {
+    assert.equal(statSync(path.join(root, "lyrics", "1.0.0", "lyrics.js")).mode & 0o777, 0o644);
+    assert.equal(statSync(path.join(root, "lyrics", "1.0.0", "pages")).mode & 0o777, 0o755);
+  }
   assert.deepEqual(readdirSync(path.join(root, ".incoming")), [], "nothing is left in .incoming");
   const state = JSON.parse(readFileSync(path.join(root, "plugins.json"), "utf8"));
   assert.equal(state.lyrics.installedBy, "owner");
