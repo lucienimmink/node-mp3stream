@@ -9,13 +9,17 @@ import path from "node:path";
 
 const refreshStoreDirectory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-refresh-api-"));
 process.env.REFRESH_TOKEN_DB = path.join(refreshStoreDirectory, "tokens.db");
-const [{ app }, refreshTokens, jwt, libraryScan] = await Promise.all([
+process.env.USERS_DB = path.join(refreshStoreDirectory, "users.db");
+process.env.PLUGINS_DIR = path.join(refreshStoreDirectory, "plugins");
+const [{ app }, refreshTokens, jwt, libraryScan, users] = await Promise.all([
   import("../../src/app.ts"),
   import("../../src/modules/refreshTokens.ts"),
   import("../../src/modules/jwt.ts"),
   import("../../src/modules/libraryScan.ts"),
+  import("../../src/modules/db.ts"),
 ]);
 const { publishSse } = await import("../../src/modules/sseClients.ts");
+const { validPluginZip } = await import("../helpers/zip.ts");
 
 async function readSseEvent(
   reader: ReadableStreamDefaultReader<Uint8Array>
@@ -43,6 +47,8 @@ after(() => {
   refreshTokens.closeRefreshTokenStore();
   rmSync(refreshStoreDirectory, { recursive: true, force: true });
   delete process.env.REFRESH_TOKEN_DB;
+  delete process.env.USERS_DB;
+  delete process.env.PLUGINS_DIR;
 });
 
 test("version is public", async () => {
@@ -316,6 +322,7 @@ test("CORS allows requests from all origins", async () => {
   });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.match(response.headers.get("Access-Control-Allow-Methods") ?? "", /\bDELETE\b/);
   assert.equal(response.headers.get("Access-Control-Allow-Private-Network"), "true");
 
   const getResponse = await app.request("/version", {
@@ -369,5 +376,158 @@ test("files in public/data/secure can never be fetched over HTTP", async () => {
     rmSync(path.join(secureDirectory, secretName), { force: true });
     rmSync(path.join(dataDirectory, publicName), { force: true });
     rmSync(path.join(dataDirectory, linkName), { force: true });
+  }
+});
+
+async function pluginRequest(
+  pathName: string,
+  token: string | undefined,
+  init: RequestInit = {}
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return app.request(pathName, { ...init, headers });
+}
+
+function pluginUpload(zip: Buffer): FormData {
+  const form = new FormData();
+  form.append("file", new File([new Uint8Array(zip)], "plugin.zip", { type: "application/zip" }));
+  return form;
+}
+
+test("plugins: list, install, serve, enable, disable and remove", async () => {
+  await users.addUser("plugin-owner", "owner-password", true);
+  await users.addUser("plugin-listener", "listener-password", false);
+  const owner = await jwt.generateJwt({ name: "plugin-owner" });
+  const listener = await jwt.generateJwt({ name: "plugin-listener" });
+
+  const sse = await pluginRequest("/stream", owner);
+  assert.ok(sse.body);
+  const reader = sse.body.getReader();
+  try {
+    await readSseEvent(reader); // the initial scan progress
+
+    // No token, then an account that may not manage plugins.
+    assert.equal((await pluginRequest("/api/plugins", undefined)).status, 401);
+    assert.equal((await pluginRequest("/api/plugins", undefined, { method: "POST", body: pluginUpload(validPluginZip()) })).status, 401);
+    const forbidden = await pluginRequest("/api/plugins", listener, { method: "POST", body: pluginUpload(validPluginZip()) });
+    assert.equal(forbidden.status, 403);
+    assert.equal((await forbidden.json()).error.code, "PLUGIN_FORBIDDEN");
+
+    const emptyList = await pluginRequest("/api/plugins", listener);
+    assert.equal(emptyList.status, 200);
+    assert.deepEqual(await emptyList.json(), { canManage: false, plugins: [] });
+
+    // Install: new plugins start disabled.
+    const installed = await pluginRequest("/api/plugins", owner, { method: "POST", body: pluginUpload(validPluginZip()) });
+    assert.equal(installed.status, 201);
+    const plugin = await installed.json();
+    assert.equal(plugin.enabled, false);
+    assert.equal(plugin.baseUrl, "/plugins/lyrics/1.0.0/");
+    assert.equal(plugin.manifest.id, "lyrics");
+    const installedEvent = await readSseEvent(reader);
+    assert.match(installedEvent, /event: plugins\.changed/);
+    assert.match(installedEvent, /"data":\{"change":"installed","id":"lyrics","version":"1\.0\.0"\}/);
+
+    const again = await pluginRequest("/api/plugins", owner, { method: "POST", body: pluginUpload(validPluginZip()) });
+    assert.equal(again.status, 409);
+    assert.equal((await again.json()).error.code, "PLUGIN_ALREADY_INSTALLED");
+
+    const invalid = await pluginRequest("/api/plugins", owner, {
+      method: "POST",
+      body: pluginUpload(validPluginZip({ id: "Bad Id" }, [{ name: "page.html", data: "" }])),
+    });
+    assert.equal(invalid.status, 400);
+    const invalidBody = await invalid.json();
+    assert.equal(invalidBody.error.code, "PLUGIN_INVALID");
+    assert.ok(invalidBody.error.details.problems.length >= 2);
+
+    assert.equal((await pluginRequest("/plugins/lyrics/1.0.0/lyrics.js", undefined)).status, 404, "disabled plugins are not served");
+
+    const listed = await pluginRequest("/api/plugins", owner);
+    const list = await listed.json();
+    assert.equal(list.canManage, true);
+    assert.equal(list.plugins.length, 1);
+    assert.deepEqual(
+      await (await pluginRequest("/api/plugins", listener)).json(),
+      { canManage: false, plugins: [] },
+      "other accounts do not see disabled plugins"
+    );
+
+    // Enable.
+    assert.equal((await pluginRequest("/api/plugins/lyrics/enabled", listener, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    })).status, 403);
+    const enabled = await pluginRequest("/api/plugins/lyrics/enabled", owner, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    });
+    assert.equal(enabled.status, 200);
+    assert.equal((await enabled.json()).enabled, true);
+    assert.match(await readSseEvent(reader), /"change":"enabled","id":"lyrics","version":"1\.0\.0"/);
+    const listenerList = await (await pluginRequest("/api/plugins", listener)).json();
+    assert.equal(listenerList.plugins.length, 1, "other accounts see enabled plugins");
+    assert.equal(listenerList.plugins[0].enabled, true);
+    assert.equal((await pluginRequest("/api/plugins/nothing/enabled", owner, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: true }),
+    })).status, 404);
+
+    // Serve, without a token.
+    const script = await pluginRequest("/plugins/lyrics/1.0.0/lyrics.js", undefined);
+    assert.equal(script.status, 200);
+    assert.equal(script.headers.get("Content-Type"), "text/javascript");
+    assert.equal(script.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(script.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+    assert.equal(script.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.match(await script.text(), /export default function activate/);
+    const nested = await pluginRequest("/plugins/lyrics/1.0.0/pages/lyrics-page.js", undefined);
+    assert.equal(nested.status, 200);
+    const icon = await pluginRequest("/plugins/lyrics/1.0.0/icon.svg", undefined);
+    assert.equal(icon.headers.get("Content-Type"), "image/svg+xml");
+    assert.equal(icon.headers.get("Content-Security-Policy"), "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+
+    for (const attempt of [
+      "/plugins/lyrics/9.9.9/lyrics.js",
+      "/plugins/unknown/1.0.0/lyrics.js",
+      "/plugins/lyrics/1.0.0/missing.js",
+      "/plugins/lyrics/1.0.0/%2e%2e/%2e%2e/plugins.json",
+      "/plugins/lyrics/1.0.0/..%2f..%2fplugins.json",
+      "/plugins/lyrics/1.0.0/pages%5c..%5c..%5c..%5cplugins.json",
+      "/data/plugins/plugins.json",
+      "/data/plugins/lyrics/1.0.0/lyrics.js",
+      "/data/%70lugins/lyrics/1.0.0/lyrics.js",
+    ]) {
+      assert.equal((await pluginRequest(attempt, undefined)).status, 404, attempt);
+    }
+
+    // Disable.
+    const disabled = await pluginRequest("/api/plugins/lyrics/enabled", owner, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    });
+    assert.equal(disabled.status, 200);
+    assert.match(await readSseEvent(reader), /"change":"disabled"/);
+    assert.equal((await pluginRequest("/plugins/lyrics/1.0.0/lyrics.js", undefined)).status, 404);
+
+    // Remove.
+    assert.equal((await pluginRequest("/api/plugins/lyrics", listener, { method: "DELETE" })).status, 403);
+    assert.equal((await pluginRequest("/api/plugins/lyrics", undefined, { method: "DELETE" })).status, 401);
+    const removed = await pluginRequest("/api/plugins/lyrics", owner, { method: "DELETE" });
+    assert.equal(removed.status, 204);
+    assert.match(await readSseEvent(reader), /"data":\{"change":"removed","id":"lyrics"\}/);
+    assert.equal((await pluginRequest("/api/plugins/lyrics", owner, { method: "DELETE" })).status, 404);
+
+    // The right is read from the database on every request.
+    users.setCanManagePlugins("plugin-owner", false);
+    assert.equal((await pluginRequest("/api/plugins", owner, { method: "POST", body: pluginUpload(validPluginZip()) })).status, 403);
+    assert.equal((await (await pluginRequest("/api/plugins", owner)).json()).canManage, false);
+  } finally {
+    await reader.cancel();
   }
 });

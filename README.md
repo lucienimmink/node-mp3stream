@@ -29,13 +29,18 @@ refresh token and discard the previous one because refresh tokens rotate after
 each successful request. Refresh tokens expire after 30 days. Never put either
 token in a URL.
 
-1st run will ask for the following settings
+## Accounts
 
-- port: external HTTP port on which the webserver will listen.
-- ssl: Do you want to use SSL; if so please answer Yes. (see notes about SSL)
-- path: path where the music is stored; you can build the music database by navigating to <mp3streamurl:port>/rescan after you have logged in.
-- username: specify a username that can use the program
-- password: specify the password for the username
+Accounts are kept in `public/data/secure/users.db`. Manage them from the
+command line:
+
+```sh
+pnpm users add <name>              # asks for the password and whether the account may install plugins
+pnpm users plugins <name> on|off   # allow or forbid installing and managing plugins later
+pnpm users list
+```
+
+After signing in, build the music database with `POST /rescan`.
 
 ## About SSL
 
@@ -49,13 +54,12 @@ Included is a dockerfile to create and run a containerized version of node-mp3st
 Build the container by issuing the command
 `pnpm run docker:build`
 
-And setup your first user
-`pnpm run docker:setup`
-Note that the server is now available.
-
 To run it deamonized
 `pnpm run docker:run`
 Please refer to the `package.json` to alter settings like the port and music volume.
+
+Then add your first account inside the running container:
+`docker exec -it <container> pnpm users add <name>`
 
 ### volumes
 
@@ -82,3 +86,44 @@ docker volume create \
 ```
 
 Do this for both `music-share` and `data` and afterward just run `pnpm run docker:run`; happy streaming!
+
+## Plugins
+
+JSMusicDB can be extended with plugins. node-mp3stream stores and serves them;
+it never runs their code. The app runs it in the browser of everyone who signs
+in.
+
+> **A plugin can do anything the app can do, for everyone who signs in to this
+> server**, including using their Last.fm and ListenBrainz accounts. Only
+> install plugins you have read or whose author you trust.
+
+Only accounts that may manage plugins can install, enable, disable or remove
+them. New accounts and accounts that existed before plugin support may not.
+Give an account the right with `pnpm users plugins <name> on` (in Docker:
+`docker exec -it <container> pnpm users plugins <name> on`). The right is
+checked on every request, so `off` takes effect at once. Other accounts only
+see enabled plugins.
+
+Install plugins from JSMusicDB's preferences, or from the command line:
+
+```sh
+pnpm plugins install <file.zip>    # a new plugin starts disabled
+pnpm plugins enable <id>
+pnpm plugins disable <id>
+pnpm plugins remove <id>
+pnpm plugins list
+```
+
+A plugin is a zip of at most 5 MiB with a `plugin.json` manifest at its root.
+It may unpack to at most 20 MiB in 200 entries, and hold only `.js`, `.css`,
+`.json`, `.svg`, `.png`, `.webp`, `.woff2`, `.txt` and `.md` files. A rejected
+zip is reported with every problem found.
+
+An update keeps the plugin's enabled state. The previous version's files stay
+for an hour, for apps that loaded the list just before the update.
+
+Plugins are kept in `public/data/plugins`, in the same volume as the database,
+so they survive an image update. Their files are served without a token from
+`/plugins/<id>/<version>/…`, and only while the plugin is enabled, so a plugin
+must not contain secrets. Open apps are told about every change through the
+`plugins.changed` event, also when the change was made from the command line.

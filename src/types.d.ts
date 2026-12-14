@@ -1,8 +1,14 @@
-declare module "sqlite-tag-spawned" {
-  interface DatabaseTag {
-    get(strings: TemplateStringsArray, ...values: unknown[]): Promise<any>;
-    close(): void;
+declare module "prompts" {
+  interface PromptObject {
+    type: "text" | "password" | "confirm";
+    name: string;
+    message: string;
+    initial?: boolean | string;
+    validate?: (value: string) => boolean | string;
   }
-  const sqlite: (filename: string) => DatabaseTag;
-  export default sqlite;
+  interface Options {
+    onCancel?: () => void;
+  }
+  function prompts(questions: PromptObject | PromptObject[], options?: Options): Promise<Record<string, unknown>>;
+  export default prompts;
 }
