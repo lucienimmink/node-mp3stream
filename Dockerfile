@@ -1,6 +1,8 @@
 FROM node:26.15.0-alpine
 
-RUN npm install --global pnpm@12.16.1
+# renovate: datasource=npm depName=pnpm
+ARG PNPM_VERSION=12.29.0
+RUN npm install --global pnpm@${PNPM_VERSION}
 
 RUN apk update \
     && apk add sqlite \
