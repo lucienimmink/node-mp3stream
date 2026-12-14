@@ -15,7 +15,6 @@
     "bcryptjs": "3.0.3",
     "busboy": "1.6.0",
     "chokidar": "6.0.1",
-    "delete": "1.1.0",
     "dotenv": "18.0.10",
     "duration-format": "0.0.2",
     "fs-walk": "0.0.2",
