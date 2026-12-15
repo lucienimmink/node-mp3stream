@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
+import pkg from "../../package.json" with { type: "json" };
 
 const refreshStoreDirectory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-refresh-api-"));
 process.env.REFRESH_TOKEN_DB = path.join(refreshStoreDirectory, "tokens.db");
@@ -58,7 +59,8 @@ test("version is public", async () => {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "public, max-age=0");
   assert.ok(response.headers.has("Expires"));
-  assert.equal((await response.json()).version, "6.1.1");
+  // the version of package.json, so a bump does not break this test
+  assert.equal((await response.json()).version, pkg.version);
 });
 
 test("legacy jwt query parameter is rejected", async () => {
