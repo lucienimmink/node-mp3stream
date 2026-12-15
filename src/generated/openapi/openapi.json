@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "6.1.1",
+    "version": "6.2.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
     },
-    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nRemote playback\n===============\n\nRemote playback initially supports DLNA/UPnP AV MediaRenderers.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play\n- scrobbling\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `POST`, `PUT`, `DELETE`\nand `OPTIONS`. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
+    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nRemote playback\n===============\n\nRemote playback initially supports DLNA/UPnP AV MediaRenderers.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play\n- scrobbling\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nUploads\n=======\n\nAccounts that may upload add files to the collection: `GET\n/api/uploads` says whether this account may (`canUpload`), and a\nserver without upload support answers `404` there. An upload is\ncreated with the list of its files, sends each file's bytes as a raw\nbody that can resume, and is then committed: the server writes the\ntags into its own copies, names them with the naming scheme, moves\nthem into the music folder and scans only the folders it changed. A\n`dryRun` commit shows the\nresult first and changes nothing.\n\nThe server never overwrites a file and never changes a file outside\nthe music folder. It finds files it took in before by the SHA-256 of\nthe original file, so the same file is not uploaded twice.\n\nLibrary entries\n===============\n\nFrom this version, an entry of `node-music.json` may have `start` and\n`end`, in seconds: the track is that part of the file at `path`, as a\ncue sheet describes it. Clients that do not know them play the whole\nfile.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `HEAD`, `POST`, `PUT`,\n`DELETE` and `OPTIONS`, and the request header `Content-Range`. The\nresponse header `Upload-Offset` is exposed. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
   },
   "servers": [
     {
@@ -59,6 +59,10 @@
     {
       "name": "Plugins",
       "description": "Installing, managing and serving JSMusicDB plugins."
+    },
+    {
+      "name": "Uploads",
+      "description": "Uploading files to the collection, and how they are named."
     },
     {
       "name": "System",
@@ -521,7 +525,7 @@
         ],
         "operationId": "subscribeToEvents",
         "summary": "Subscribe to server-sent events",
-        "description": "Opens the authenticated Server-Sent Events stream.\n\nAuthentication is performed exclusively through:\n\n    Authorization: Bearer <jwt>\n\nThe JWT MUST NOT be placed in the stream URL.\n\nThis means browser clients cannot use the native EventSource API\nwhen Bearer authentication is required, because EventSource does\nnot support custom Authorization headers.\n\nJSMusicDB should consume this endpoint using Fetch and parse the\nreturned `text/event-stream`.\n\nSupported event names include:\n\n- `library.scan-progress`\n\n- `playback.target-added`\n- `playback.target-updated`\n- `playback.target-removed`\n\n- `playback.state`\n- `playback.position`\n- `playback.volume`\n- `playback.ended`\n- `playback.error`\n\n- `plugins.changed`\n\nEvents use a common envelope containing:\n\n- eventId\n- timestamp\n- optional targetId\n- event-specific data\n\nSSE IDs are process-local and monotonically increasing.\n\nPersistent event replay is not guaranteed.\n\nAfter reconnect, the client should retrieve the latest renderer\nlist and active renderer state through the REST API where needed.\nIt should also read `GET /api/plugins` again.\n\n`plugins.changed` carries no manifest (see\n`PluginsChangedEventData`). Clients read `GET /api/plugins` again,\nwhich also answers whether they may see disabled plugins.\n",
+        "description": "Opens the authenticated Server-Sent Events stream.\n\nAuthentication is performed exclusively through:\n\n    Authorization: Bearer <jwt>\n\nThe JWT MUST NOT be placed in the stream URL.\n\nThis means browser clients cannot use the native EventSource API\nwhen Bearer authentication is required, because EventSource does\nnot support custom Authorization headers.\n\nJSMusicDB should consume this endpoint using Fetch and parse the\nreturned `text/event-stream`.\n\nSupported event names include:\n\n- `library.scan-progress`\n\n- `playback.target-added`\n- `playback.target-updated`\n- `playback.target-removed`\n\n- `playback.state`\n- `playback.position`\n- `playback.volume`\n- `playback.ended`\n- `playback.error`\n\n- `plugins.changed`\n\n- `uploads.progress`, only to the account that started the upload\n\nEvents use a common envelope containing:\n\n- eventId\n- timestamp\n- optional targetId\n- event-specific data\n\nSSE IDs are process-local and monotonically increasing.\n\nPersistent event replay is not guaranteed.\n\nAfter reconnect, the client should retrieve the latest renderer\nlist and active renderer state through the REST API where needed.\nIt should also read `GET /api/plugins` again.\n\n`plugins.changed` carries no manifest (see\n`PluginsChangedEventData`). Clients read `GET /api/plugins` again,\nwhich also answers whether they may see disabled plugins.\n",
         "security": [
           {
             "BearerJwt": []
@@ -1608,6 +1612,449 @@
         }
       }
     },
+    "/api/uploads": {
+      "get": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "getUploads",
+        "summary": "What this account may upload, and its open uploads",
+        "description": "Says whether this account may upload (`canUpload`), what the\nserver takes, and lists this account's uploads that are not\ncommitted yet, so an interrupted upload can resume.\n\nA server without upload support answers `404`; clients treat that\nas `canUpload: false` and show no upload action.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upload capabilities and open uploads.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadCapabilities"
+                },
+                "example": {
+                  "canUpload": true,
+                  "maxFileSize": 2147483648,
+                  "acceptedTypes": [
+                    "mp3",
+                    "flac",
+                    "m4a",
+                    "ogg"
+                  ],
+                  "writableTagTypes": [
+                    "mp3",
+                    "flac",
+                    "m4a",
+                    "ogg"
+                  ],
+                  "cueSheets": true,
+                  "uploads": []
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "createUpload",
+        "summary": "Start an upload",
+        "description": "Accounts that may upload only.\n\nLists the files to upload, with the details the client resolved\nfor each and where each came from. The answer gives a `fileId`\nfor each file. Files the server already took in, found by the\nSHA-256 of the original file, have `exists: true` and are not\nsent.\n\nWith `replaces`, a file replaces a collection file: see\n`UploadFileRequest`.\n\nUploads that are not committed are removed after 24 hours.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUploadRequest"
+              },
+              "example": {
+                "files": [
+                  {
+                    "relativePath": "Opeth - Damnation/01 - Windowpane.flac",
+                    "kind": "audio",
+                    "size": 48211235,
+                    "sha256": "9f2c4b0e6d3a8f17c5e2b9a04d6e1f3c7b8a9d0e2f4c6b8a0d1e3f5a7c9b2d4e",
+                    "metadata": {
+                      "title": "Windowpane",
+                      "artist": "Opeth",
+                      "albumArtist": "Opeth",
+                      "album": "Damnation",
+                      "year": "2003",
+                      "disc": 1,
+                      "totalDiscs": 1,
+                      "track": 1,
+                      "totalTracks": 8
+                    },
+                    "sources": {
+                      "title": "tag",
+                      "year": "musicbrainz"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The upload, with an id for each file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/UploadInvalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/UploadForbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/UploadTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UploadUnsupportedType"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "507": {
+            "$ref": "#/components/responses/UploadInsufficientStorage"
+          }
+        }
+      }
+    },
+    "/api/uploads/{uploadId}": {
+      "delete": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "cancelUpload",
+        "summary": "Cancel an upload",
+        "description": "Removes the upload and every file staged for it. Only the account\nthat started an upload can cancel it.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Upload cancelled."
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/UploadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/UploadNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      }
+    },
+    "/api/uploads/{uploadId}/files/{fileId}": {
+      "put": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "uploadFileBytes",
+        "summary": "Send a file's bytes",
+        "description": "The file's bytes as a raw body, not multipart, so a large file\nstreams straight to disk and an interrupted upload can resume.\n\nWithout `Content-Range` the body is the whole file. With\n`Content-Range: bytes {start}-{end}/{size}`, `start` must be the\nnumber of bytes received so far (see the `HEAD` request), and\n`size` the size given when the upload was created.\n\nThe files are staged outside the music folder. Once every byte is\nin, the server checks the SHA-256 and the file's magic bytes\nagainst its extension.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          },
+          {
+            "$ref": "#/components/parameters/UploadFileId"
+          },
+          {
+            "name": "Content-Range",
+            "in": "header",
+            "required": false,
+            "description": "The part of the file this body holds.",
+            "schema": {
+              "type": "string",
+              "pattern": "^bytes [0-9]+-[0-9]+/[0-9]+$"
+            },
+            "example": "bytes 0-1048575/48211235"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The bytes were stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadFileStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/UploadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/UploadNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/UploadConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/UploadTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UploadUnsupportedType"
+          },
+          "422": {
+            "$ref": "#/components/responses/UploadHashMismatch"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "507": {
+            "$ref": "#/components/responses/UploadInsufficientStorage"
+          }
+        }
+      },
+      "head": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "getUploadFileOffset",
+        "summary": "How much of a file was received",
+        "description": "`Upload-Offset` says how many bytes of the file the server has, so\nan interrupted upload resumes from there.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          },
+          {
+            "$ref": "#/components/parameters/UploadFileId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bytes received so far.",
+            "headers": {
+              "Upload-Offset": {
+                "description": "Bytes of the file received so far.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid Bearer token."
+          },
+          "404": {
+            "description": "No such upload or file."
+          }
+        }
+      }
+    },
+    "/api/uploads/{uploadId}/commit": {
+      "post": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "commitUpload",
+        "summary": "Save an upload in the collection",
+        "description": "Writes the tags into the staged copies, names them with the naming\nscheme, moves them into the music folder and starts a scan of only\nthe folders it changed (see `library.scan-progress`). The\nuser's own files are never changed: only the server's copies.\n\nWith `dryRun: true` it changes nothing, and answers with the final\npaths and the tags that would be written. Clients show that before\nthe user commits.\n\nRules:\n\n- Tags that already have a value keep it. Only empty fields are\n  filled from `metadata`.\n- Every final path stays inside the music folder.\n- A final path that is taken by another file of the upload, or in\n  the collection, gets ` (2)` (and on), with a warning and\n  `nameTaken`. With `overwrite: true` a file takes the place of the\n  collection file with its name instead; that file is kept for 30\n  days, as a replaced file is, and nothing is ever deleted. A cue\n  sheet follows its audio file's name. A path taken between the\n  dry run and the commit is a `409`.\n- A replacement goes next to the file it replaces, with that\n  file's name and its own extension. The old file moves out of the\n  music folder and is kept for 30 days.\n\nProgress comes as `uploads.progress` events, then the usual\n`library.scan-progress` events.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitUploadRequest"
+              },
+              "example": {
+                "dryRun": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was saved, or with `dryRun`, what would be. After a real\ncommit the upload is gone and a scan of its folders has\nstarted, after a scan that was running.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadCommit"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/UploadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/UploadNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/UploadConflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "507": {
+            "$ref": "#/components/responses/UploadInsufficientStorage"
+          }
+        }
+      }
+    },
+    "/api/uploads/naming-scheme": {
+      "get": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "getNamingScheme",
+        "summary": "Get the naming scheme",
+        "description": "How uploaded files are named in the collection: foobar2000 title\nformatting patterns, one for tracks and one for albums in a single\nfile with a cue sheet. The server stores them for the whole\nlibrary.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The naming scheme, and the defaults.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamingSchemeSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "setNamingScheme",
+        "summary": "Change the naming scheme",
+        "description": "Accounts that may upload only. A pattern that does not parse is a\n`400` that lists every problem in `error.details.problems`.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamingScheme"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The naming scheme as saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamingSchemeSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/UploadInvalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/UploadForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      }
+    },
     "/version": {
       "get": {
         "tags": [
@@ -1694,6 +2141,28 @@
           "maxLength": 512
         },
         "example": "pages/lyrics-page.js"
+      },
+      "UploadId": {
+        "name": "uploadId",
+        "in": "path",
+        "required": true,
+        "description": "The id `POST /api/uploads` gave.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "example": "3q2-7wEAAAAA_xYzAbCdEf"
+      },
+      "UploadFileId": {
+        "name": "fileId",
+        "in": "path",
+        "required": true,
+        "description": "The id of a file of the upload.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "example": "f1"
       }
     },
     "schemas": {
@@ -2967,6 +3436,519 @@
             }
           }
         }
+      },
+      "UploadFileType": {
+        "type": "string",
+        "description": "An audio file's type, by its extension.",
+        "enum": [
+          "mp3",
+          "flac",
+          "m4a",
+          "ogg",
+          "opus"
+        ]
+      },
+      "UploadCapabilities": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canUpload",
+          "maxFileSize",
+          "acceptedTypes",
+          "writableTagTypes",
+          "cueSheets",
+          "uploads"
+        ],
+        "properties": {
+          "canUpload": {
+            "type": "boolean",
+            "description": "Whether this account may upload."
+          },
+          "maxFileSize": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The largest file the server takes, in bytes."
+          },
+          "acceptedTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadFileType"
+            }
+          },
+          "writableTagTypes": {
+            "type": "array",
+            "description": "The types the server writes tags into. Other accepted files\nkeep only the tags they have.\n",
+            "items": {
+              "$ref": "#/components/schemas/UploadFileType"
+            }
+          },
+          "cueSheets": {
+            "type": "boolean",
+            "description": "Whether the server scans cue sheets, so a cue sheet and its\naudio file can be uploaded together.\n"
+          },
+          "uploads": {
+            "type": "array",
+            "description": "This account's uploads that are not committed yet.",
+            "items": {
+              "$ref": "#/components/schemas/Upload"
+            }
+          }
+        }
+      },
+      "UploadFieldSource": {
+        "type": "string",
+        "description": "Where the client found a detail. `calculated` is what the client\nmeasured itself, as ReplayGain from the audio.\n",
+        "enum": [
+          "tag",
+          "cue",
+          "path",
+          "collection",
+          "musicbrainz",
+          "lastfm",
+          "calculated"
+        ]
+      },
+      "UploadMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The details the client resolved for a file. The server writes the\nones the file's tags do not have.\n",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "artist": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "albumArtist": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "album": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "year": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "genre": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "disc": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalDiscs": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "track": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalTracks": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "releaseMbid": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "artistMbid": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "recordingMbid": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "trackGain": {
+            "type": "number",
+            "description": "ReplayGain 2.0 track gain in dB, against -18 LUFS."
+          },
+          "albumGain": {
+            "type": "number",
+            "description": "ReplayGain 2.0 album gain in dB, against -18 LUFS."
+          },
+          "trackPeak": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The track's highest sample, 1 being full scale."
+          },
+          "albumPeak": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The album's highest sample, 1 being full scale."
+          }
+        }
+      },
+      "UploadFileRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "relativePath",
+          "kind",
+          "size",
+          "sha256"
+        ],
+        "properties": {
+          "relativePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "The file's path in what was dropped, with `/`. A cue sheet's\n`FILE` lines name audio files by this path, relative to the\ncue sheet's folder.\n"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "audio",
+              "cue",
+              "art"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The SHA-256 of the original file, in hex."
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/UploadMetadata"
+          },
+          "sources": {
+            "type": "object",
+            "description": "Where each detail in `metadata` came from.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UploadFieldSource"
+            }
+          },
+          "replaces": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "For a replacement: the collection file's path, relative to the\nmusic folder, as the library lists it. The new file goes next\nto it, with its name and the new file's extension, and the old\nfile moves out of the music folder. The naming scheme does not\napply.\n"
+          }
+        }
+      },
+      "CreateUploadRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/UploadFileRequest"
+            }
+          },
+          "sendAll": {
+            "type": "boolean",
+            "default": false,
+            "description": "Every file is sent, also one the server has taken in before\n(`exists` is then always `false`): to save it again, with\n`overwrite` in the place of the copy there.\n"
+          }
+        }
+      },
+      "UploadFileStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fileId",
+          "relativePath",
+          "kind",
+          "size",
+          "received",
+          "exists"
+        ],
+        "properties": {
+          "fileId": {
+            "type": "string"
+          },
+          "relativePath": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "audio",
+              "cue",
+              "art"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "received": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Bytes received so far."
+          },
+          "exists": {
+            "type": "boolean",
+            "description": "The server took in this file before. It is not sent, and is\nleft out of the commit.\n"
+          }
+        }
+      },
+      "Upload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uploadId",
+          "createdAt",
+          "expiresAt",
+          "files"
+        ],
+        "properties": {
+          "uploadId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the server removes the upload if it is not committed."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadFileStatus"
+            }
+          }
+        }
+      },
+      "CommitUploadRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "dryRun": {
+            "type": "boolean",
+            "default": false
+          },
+          "overwrite": {
+            "type": "boolean",
+            "default": false,
+            "description": "A file whose name is taken in the collection takes the place of\nthe file there, which moves out of the music folder and is kept\nfor 30 days, as a replaced file is. Without it the file is saved\nnext to it, as ` (2)`.\n"
+          }
+        }
+      },
+      "UploadTagChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field",
+          "value"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "A field of `UploadMetadata`."
+          },
+          "value": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/UploadFieldSource"
+          }
+        }
+      },
+      "UploadCommitFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fileId",
+          "relativePath",
+          "path",
+          "tagsAdded",
+          "warnings"
+        ],
+        "properties": {
+          "fileId": {
+            "type": "string"
+          },
+          "relativePath": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "The file's path in the collection, relative to the music folder."
+          },
+          "replaces": {
+            "type": "string",
+            "description": "The collection file it replaces: the one asked for, or with\n`overwrite`, the one whose name it takes.\n"
+          },
+          "nameTaken": {
+            "type": "string",
+            "description": "The collection file that has the name this file would get. It is\nsaved next to it as ` (2)`, or with `overwrite`, in its place.\n"
+          },
+          "tagsAdded": {
+            "type": "array",
+            "description": "The tags the server writes, which the file did not have.",
+            "items": {
+              "$ref": "#/components/schemas/UploadTagChange"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "description": "Things the user should know, such as a missing field that left a\n`_` in the path.\n",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UploadCommit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "files"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadCommitFile"
+            }
+          }
+        }
+      },
+      "NamingScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tracks",
+          "singleFile"
+        ],
+        "properties": {
+          "tracks": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "A foobar2000 title formatting pattern for a track, without the\nextension.\n"
+          },
+          "singleFile": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "The pattern for an album in one file with a cue sheet. It has no\ntrack fields.\n"
+          },
+          "saveOnlineArt": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also save art found online as `cover.jpg`, when an album folder\nhas no art.\n"
+          }
+        }
+      },
+      "NamingSchemeSettings": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NamingScheme"
+          },
+          {
+            "type": "object",
+            "required": [
+              "defaults"
+            ],
+            "properties": {
+              "defaults": {
+                "$ref": "#/components/schemas/NamingScheme"
+              }
+            }
+          }
+        ]
+      },
+      "UploadProgressEventData": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Data of the `uploads.progress` event, sent to the account that\nstarted the upload.\n",
+        "required": [
+          "uploadId",
+          "phase"
+        ],
+        "properties": {
+          "uploadId": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "writing-tags",
+              "moving",
+              "done",
+              "failed"
+            ]
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Files handled so far in this phase."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "UploadInvalidErrorResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message",
+              "details"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "const": "UPLOAD_INVALID"
+              },
+              "message": {
+                "type": "string"
+              },
+              "details": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "problems"
+                ],
+                "properties": {
+                  "problems": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -3221,6 +4203,142 @@
               "error": {
                 "code": "INTERNAL_ERROR",
                 "message": "An internal server error occurred."
+              }
+            }
+          }
+        }
+      },
+      "UploadInvalid": {
+        "description": "The upload or the naming scheme was rejected. Every problem found\nis listed in `error.details.problems`.\n",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UploadInvalidErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UPLOAD_INVALID",
+                "message": "The upload was not started",
+                "details": {
+                  "problems": [
+                    "files[2].relativePath: must not contain .."
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "UploadForbidden": {
+        "description": "This account may not upload, or the upload is another account's.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UPLOAD_FORBIDDEN",
+                "message": "This account may not upload."
+              }
+            }
+          }
+        }
+      },
+      "UploadNotFound": {
+        "description": "No such upload or file.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UPLOAD_NOT_FOUND",
+                "message": "Upload was not found."
+              }
+            }
+          }
+        }
+      },
+      "UploadConflict": {
+        "description": "`UPLOAD_PATH_EXISTS`: a final path was taken while the commit ran,\nand the server never overwrites. `UPLOAD_INCOMPLETE`: not every file was received.\n`UPLOAD_OFFSET_MISMATCH`: a `Content-Range` that does not start\nwhere the received bytes end. `error.details.path` or\n`error.details.offset` says more.\n",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UPLOAD_PATH_EXISTS",
+                "message": "A file exists at this path already.",
+                "details": {
+                  "path": "Opeth/Opeth - Damnation/Opeth - Damnation - 01 - Windowpane.flac"
+                }
+              }
+            }
+          }
+        }
+      },
+      "UploadTooLarge": {
+        "description": "The file is larger than the server takes.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UPLOAD_TOO_LARGE",
+                "message": "The file is larger than 2 GB."
+              }
+            }
+          }
+        }
+      },
+      "UploadUnsupportedType": {
+        "description": "The server does not take this type, or the file's content is not of its type.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UPLOAD_UNSUPPORTED_TYPE",
+                "message": "This is not a FLAC file."
+              }
+            }
+          }
+        }
+      },
+      "UploadHashMismatch": {
+        "description": "The bytes received do not have the SHA-256 given. The file starts over.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UPLOAD_HASH_MISMATCH",
+                "message": "The file arrived damaged. Send it again."
+              }
+            }
+          }
+        }
+      },
+      "UploadInsufficientStorage": {
+        "description": "The server does not have the disk space.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "code": "UPLOAD_INSUFFICIENT_STORAGE",
+                "message": "There is not enough disk space for this upload."
               }
             }
           }

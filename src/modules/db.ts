@@ -35,6 +35,10 @@ function migrate(database: DatabaseSync): void {
   if (!columns.some((column) => column.name === "canManagePlugins")) {
     database.exec("ALTER TABLE users ADD COLUMN canManagePlugins INTEGER NOT NULL DEFAULT 0");
   }
+  // Accounts that existed before uploads may not upload: like plugins, the right is given on purpose.
+  if (!columns.some((column) => column.name === "canUpload")) {
+    database.exec("ALTER TABLE users ADD COLUMN canUpload INTEGER NOT NULL DEFAULT 0");
+  }
 }
 
 function withDatabase<T>(work: (database: DatabaseSync) => T): T {
@@ -69,15 +73,36 @@ export function canManagePlugins(account: string | undefined): boolean {
   return row?.canManagePlugins === 1;
 }
 
-export async function addUser(account: string, password: string, mayManagePlugins: boolean): Promise<void> {
+/** Read from the database on every call, like canManagePlugins. */
+export function canUpload(account: string | undefined): boolean {
+  if (!account) return false;
+  const row = withDatabase((database) =>
+    database.prepare("SELECT canUpload FROM users WHERE username = ?").get(account)
+  ) as { canUpload?: unknown } | undefined;
+  return row?.canUpload === 1;
+}
+
+export function setCanUpload(account: string, mayUpload: boolean): void {
+  withDatabase((database) => {
+    const result = database.prepare("UPDATE users SET canUpload = ? WHERE username = ?").run(mayUpload ? 1 : 0, account);
+    if (result.changes === 0) throw new UserNotFoundError(`There is no account named ${account}`);
+  });
+}
+
+export async function addUser(
+  account: string,
+  password: string,
+  mayManagePlugins: boolean,
+  mayUpload = false
+): Promise<void> {
   const hash = await bcrypt.hash(password, 12);
   withDatabase((database) => {
     if (database.prepare("SELECT 1 FROM users WHERE username = ?").get(account)) {
       throw new UserExistsError(`An account named ${account} exists already`);
     }
     database
-      .prepare("INSERT INTO users (username, password, canManagePlugins) VALUES (?, ?, ?)")
-      .run(account, hash, mayManagePlugins ? 1 : 0);
+      .prepare("INSERT INTO users (username, password, canManagePlugins, canUpload) VALUES (?, ?, ?, ?)")
+      .run(account, hash, mayManagePlugins ? 1 : 0, mayUpload ? 1 : 0);
   });
 }
 
@@ -90,11 +115,16 @@ export function setCanManagePlugins(account: string, mayManagePlugins: boolean):
   });
 }
 
-export function listUsers(): Array<{ name: string; canManagePlugins: boolean }> {
+export function listUsers(): Array<{ name: string; canManagePlugins: boolean; canUpload: boolean }> {
   return withDatabase((database) =>
-    (database.prepare("SELECT username, canManagePlugins FROM users ORDER BY username").all() as Array<{
+    (database.prepare("SELECT username, canManagePlugins, canUpload FROM users ORDER BY username").all() as Array<{
       username: string;
       canManagePlugins: number;
-    }>).map((row) => ({ name: row.username, canManagePlugins: row.canManagePlugins === 1 }))
+      canUpload: number;
+    }>).map((row) => ({
+      name: row.username,
+      canManagePlugins: row.canManagePlugins === 1,
+      canUpload: row.canUpload === 1,
+    }))
   );
 }

@@ -1,6 +1,6 @@
 # Node MP3-Stream
 
-A simple mp3 streamer/webserver written in TypeScript with Hono. Run the server with [Node.js](https://nodejs.org/en/). Library scanning also requires Python 3 and the `mutagen` Python package (`python -m pip install mutagen`); the Docker image installs these scanner requirements.
+A simple mp3 streamer/webserver written in TypeScript with Hono. Run the server with [Node.js](https://nodejs.org/en/). Library scanning and uploads also require Python 3 and the `mutagen` Python package (`python -m pip install mutagen`); the Docker image installs these scanner requirements.
 To play music please browse to [JSMusicDB](https://www.jsmusicdb.com) and provide credentials as you setup using the instructions below.
 
 ## Install
@@ -35,8 +35,9 @@ Accounts are kept in `public/data/secure/users.db`. Manage them from the
 command line:
 
 ```sh
-pnpm users add <name>              # asks for the password and whether the account may install plugins
+pnpm users add <name>              # asks for the password, and whether the account may install plugins and upload
 pnpm users plugins <name> on|off   # allow or forbid installing and managing plugins later
+pnpm users uploads <name> on|off   # allow or forbid uploading files to the collection later
 pnpm users list
 ```
 
@@ -127,3 +128,51 @@ so they survive an image update. Their files are served without a token from
 `/plugins/<id>/<version>/…`, and only while the plugin is enabled, so a plugin
 must not contain secrets. Open apps are told about every change through the
 `plugins.changed` event, also when the change was made from the command line.
+
+## Uploads
+
+Accounts that may upload add files to the collection from JSMusicDB: files
+dropped on the app that are not in the collection yet, or a better copy of a
+track that is. New accounts and accounts that existed before upload support
+may not upload. Give an account the right with `pnpm users uploads <name> on`
+(in Docker: `docker exec -it <container> pnpm users uploads <name> on`).
+
+An upload is sent to a staging folder, `public/data/secure/uploads/staging`,
+outside the music folder. When the user saves it, the server:
+
+1. writes the details JSMusicDB found into the tags of its own copy, the way
+   foobar2000 writes them, and only into tags that are empty. The user's own
+   files are never changed. It then reads the tags back with the scanner's
+   `mutagen`, so a tag the scan would miss stops the upload. ReplayGain that
+   JSMusicDB measured is written with its peaks (`REPLAYGAIN_TRACK_GAIN`,
+   `REPLAYGAIN_TRACK_PEAK` and the album's); a file that has its own gain
+   keeps that gain and its peak.
+2. names the files with the naming scheme, a foobar2000 title formatting
+   pattern that is set in JSMusicDB's preferences. The default is
+   `%album artist%/%album artist% - %album%/%album artist% - %album% - $ifgreater(%totaldiscs%,1,%discnumber%.,)$num(%tracknumber%,2) - %title%`.
+3. moves them into the music folder and scans only the folders it changed;
+   the rest of `node-music.json` stays as it was. One scan runs at a time:
+   a scan asked for while one runs waits, and waiting folder scans join.
+   Scans still to do are kept in `scan-pending.json` in `MUSICDB`, and the
+   server finishes them when it starts, so a restart during a scan loses
+   nothing. Committing files the server has already scans their folders too.
+
+A name that is taken gets ` (2)`, so another copy of a track in the
+collection goes next to it. When the user chooses to overwrite
+(`"overwrite": true` in the commit), the upload takes the name instead, and
+the file there is moved to `replaced/` and kept for 30 days: nothing is ever
+deleted. It
+remembers the SHA-256 of every file it took in, so the same file is not
+uploaded twice. A replacement goes next to the file it replaces, with that
+file's name and its own extension. The old file moves to
+`public/data/secure/uploads/replaced` and is removed after 30 days; getting it
+back is done by hand. Uploads that are not saved are removed after 24 hours.
+
+| Setting                | Default                          | What it does                        |
+| ---------------------- | -------------------------------- | ----------------------------------- |
+| `UPLOADS_DIR`          | `public/data/secure/uploads`     | Staging, replaced files and hashes  |
+| `UPLOAD_MAX_FILE_SIZE` | `2147483648` (2 GiB)             | The largest file the server takes   |
+
+Uploads take MP3, FLAC, M4A and Ogg Vorbis files, the types the scanner reads,
+with their cue sheets and cover art. A cue sheet's album is scanned as one
+track per cue track, each playing its part of the file.

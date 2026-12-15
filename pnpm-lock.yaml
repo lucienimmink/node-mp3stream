@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      '@addasoft/titleformat':
+        specifier: ^1.0.0
+        version: 1.0.0
       '@hono/node-server':
         specifier: 2.1.11
         version: 2.1.11(hono@5.0.2)
@@ -225,8 +228,8 @@ importers:
         specifier: 2.4.2
         version: 2.4.2
       scanner.py:
-        specifier: 2.3.1
-        version: 2.3.1
+        specifier: 2.5.0
+        version: 2.5.0
       symlink-or-copy:
         specifier: 1.3.1
         version: 1.3.1
@@ -263,6 +266,9 @@ importers:
         version: 5.9.3
 
 packages:
+
+  '@addasoft/titleformat@1.0.0':
+    resolution: {integrity: sha512-zkRstaQ2njAkv6G8PF8Eb08Wzw1t3MAV6P3y8NAKEWIKiftIeTxbjZRyypkmoLTPqdxmuexX5p1vZhee1aOW+g==}
 
   '@babel/code-frame@7.29.17':
     resolution: {integrity: sha512-IdlVpcDeoDATtN2cfmnVk0A4XJKhu7SlpGuSaiOFdko09YC1MD07WokWUSEdw5R2o4o8VObX2LzViQW6VXnzkA==}
@@ -659,8 +665,8 @@ packages:
     resolution: {integrity: sha512-b3rppTKm9T+PsVCBEOUR46GWI7fdOs00VKZ1+9c1EWDaDMvjQc6tUwuFyIprgGgTcWoVHSKrU8H31ZHA2e0RHA==}
     engines: {node: '>=10'}
 
-  scanner.py@2.3.1:
-    resolution: {integrity: sha512-r4sSIcdfyGQyvvtYKSTZtkkV6cfZkfPz1vkwBHI/AZNz6E6V/8LwnAdv+gWeKpqQbS88JAgo9VRv6DHbeYxcYg==}
+  scanner.py@2.5.0:
+    resolution: {integrity: sha512-tpgo62z33L4E61tNjmd7tXNrvZ/T4xqBLhumDZKNzRIbgjyeCqalVWNQwCX9a01hMgbFfdgkfsKzP3eAU6tpQA==}
 
   sisteransi@1.0.5:
     resolution: {integrity: sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg==}
@@ -745,6 +751,8 @@ packages:
     engines: {node: '>=12'}
 
 snapshots:
+
+  '@addasoft/titleformat@1.0.0': {}
 
   '@babel/code-frame@7.29.17':
     dependencies:
@@ -1055,7 +1063,7 @@ snapshots:
 
   safe-stable-stringify@2.5.0: {}
 
-  scanner.py@2.3.1: {}
+  scanner.py@2.5.0: {}
 
   sisteransi@1.0.5: {}
 

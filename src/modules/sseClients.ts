@@ -3,6 +3,7 @@ import createLogger from "./logger.ts";
 
 type SseClient = SSEStreamingApi;
 const clients = new Set<SseClient>();
+const accounts = new Map<SseClient, string | undefined>();
 const logger = createLogger("sse-clients");
 let nextEventId = 0;
 
@@ -30,17 +31,22 @@ export async function writeSse(
   });
 }
 
-export function registerSseClient(client: SseClient): () => void {
+export function registerSseClient(client: SseClient, account?: string): () => void {
   clients.add(client);
-  return () => { clients.delete(client); };
+  accounts.set(client, account);
+  return () => {
+    clients.delete(client);
+    accounts.delete(client);
+  };
 }
 
 export function hasSseClients(): boolean {
   return clients.size > 0;
 }
 
-export async function publishSse(event: string, data: unknown): Promise<void> {
-  await Promise.all([...clients].map(async (client) => {
+export async function publishSse(event: string, data: unknown, account?: string): Promise<void> {
+  const targets = [...clients].filter((client) => account === undefined || accounts.get(client) === account);
+  await Promise.all(targets.map(async (client) => {
     try {
       await writeSse(client, event, data);
     } catch (error) {
@@ -48,6 +54,7 @@ export async function publishSse(event: string, data: unknown): Promise<void> {
         `Removing disconnected SSE client: ${error instanceof Error ? error.message : String(error)}`
       );
       clients.delete(client);
+      accounts.delete(client);
     }
   }));
 }

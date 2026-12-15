@@ -29,5 +29,13 @@ export const operationImplementations = {
   setPluginEnabled: "setPluginEnabled",
   removePlugin: "removePlugin",
   getPluginFile: "getPluginFile",
+  getUploads: "getUploads",
+  createUpload: "createUpload",
+  cancelUpload: "cancelUpload",
+  uploadFileBytes: "uploadFileBytes",
+  getUploadFileOffset: "getUploadFileOffset",
+  commitUpload: "commitUpload",
+  getNamingScheme: "getNamingScheme",
+  setNamingScheme: "setNamingScheme",
   getVersion: "getVersion",
 } satisfies OperationImplementations;
