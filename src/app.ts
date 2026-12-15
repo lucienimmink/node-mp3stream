@@ -21,11 +21,11 @@ import { rejectLegacyJwt, validateJsonBody } from "./openapi/validation.ts";
 import { doKeysExist, generateKeys, crypto, cryptoAlgorithm } from "./modules/crypto.ts";
 import { generateJwt, getJwtSecret } from "./modules/jwt.ts";
 import { issueRefreshToken, rotateRefreshToken } from "./modules/refreshTokens.ts";
-import { canManagePlugins, checkUser, migrateUsers } from "./modules/db.ts";
+import { canManagePlugins, canUpload, checkUser, migrateUsers } from "./modules/db.ts";
 import createLogger from "./modules/logger.ts";
 import { createMediaResource, consumeMediaToken, readFileRange } from "./modules/mediaTokens.ts";
-import { registerSseClient, writeSse } from "./modules/sseClients.ts";
-import { getLibraryScanProgress, startLibraryScan } from "./modules/libraryScan.ts";
+import { publishSse, registerSseClient, writeSse } from "./modules/sseClients.ts";
+import { getLibraryScanProgress, resumeLibraryScan, startLibraryScan } from "./modules/libraryScan.ts";
 import { fetchPublicResource, ProxyError } from "./modules/proxy.ts";
 import { ArtworkUploadError, cacheArtwork, findCachedArtwork } from "./modules/artwork.ts";
 import {
@@ -36,6 +36,8 @@ import {
   PluginNotFoundError,
 } from "./modules/plugins.ts";
 import { forLog } from "./modules/requestPath.ts";
+import { ACCEPTED_TYPES, getUploadStore, UploadError, type UploadFileRequest } from "./modules/uploads.ts";
+import { WRITABLE_TAG_TYPES } from "./modules/tags.ts";
 
 export const app = new Hono();
 const logger = createLogger("app");
@@ -181,7 +183,7 @@ function getMimeType(filePath: string): string {
 
 app.get("/stream", protectedRoute(async (c) => {
   const response = streamSSE(c, async (stream) => {
-    const unregister = registerSseClient(stream);
+    const unregister = registerSseClient(stream, accountName(c));
     const keepAlive = setInterval(() => {
       void stream.write(": keep-alive\n\n");
     }, 15_000);
@@ -393,6 +395,133 @@ app.delete("/api/plugins/:pluginId", authenticated, requirePluginManager, async 
   }
 });
 
+/* ----- uploads ----- */
+
+const uploadStore = () =>
+  getUploadStore({
+    onProgress: (account, progress) => {
+      void publishSse("uploads.progress", progress, account);
+    },
+    onCommitted: async (folders) => {
+      try {
+        // only what the upload changed; the rest of the library stays as scanned
+        await startLibraryScan(undefined, folders);
+      } catch (error) {
+        logger.error(`Unable to scan after an upload: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
+  });
+
+const uploadError = (c: Context, error: unknown) => {
+  if (!(error instanceof UploadError)) throw error;
+  return c.json(
+    { error: { code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) } },
+    error.status
+  );
+};
+
+const requireUploader = async (c: Context, next: () => Promise<void>) => {
+  if (!canUpload(accountName(c))) {
+    return c.json({ error: { code: "UPLOAD_FORBIDDEN", message: "This account may not upload." } }, 403);
+  }
+  await next();
+};
+
+app.get("/api/uploads", protectedRoute(async (c) => {
+  const account = accountName(c) ?? "";
+  const store = uploadStore();
+  const allowed = canUpload(account);
+  return c.json({
+    canUpload: allowed,
+    maxFileSize: store.maxFileSize,
+    acceptedTypes: [...ACCEPTED_TYPES],
+    writableTagTypes: [...WRITABLE_TAG_TYPES],
+    cueSheets: true,
+    uploads: allowed ? await store.list(account) : [],
+  }, 200);
+}));
+
+app.post("/api/uploads", authenticated, requireUploader, validateJsonBody("createUpload"), async (c) => {
+  const { files, sendAll } = await c.req.json<{ files: UploadFileRequest[]; sendAll?: boolean }>();
+  try {
+    return c.json(await uploadStore().create(accountName(c) ?? "", files, { sendAll: sendAll === true }), 201);
+  } catch (error) {
+    return uploadError(c, error);
+  }
+});
+
+app.get("/api/uploads/naming-scheme", protectedRoute(async (c) => c.json(await uploadStore().namingScheme(), 200)));
+
+app.put("/api/uploads/naming-scheme", authenticated, requireUploader, validateJsonBody("setNamingScheme"), async (c) => {
+  try {
+    return c.json(await uploadStore().setNamingScheme(await c.req.json()), 200);
+  } catch (error) {
+    return uploadError(c, error);
+  }
+});
+
+app.delete("/api/uploads/:uploadId", authenticated, requireUploader, async (c) => {
+  try {
+    await uploadStore().cancel(accountName(c) ?? "", c.req.param("uploadId") ?? "");
+    return c.body(null, 204);
+  } catch (error) {
+    return uploadError(c, error);
+  }
+});
+
+// HEAD in the API; Hono answers HEAD with this GET handler, without a body.
+app.get("/api/uploads/:uploadId/files/:fileId", authenticated, async (c) => {
+  try {
+    const offset = await uploadStore().offset(accountName(c) ?? "", c.req.param("uploadId") ?? "", c.req.param("fileId") ?? "");
+    return c.body(null, 200, { "Upload-Offset": String(offset), "Cache-Control": "no-store" });
+  } catch (error) {
+    if (error instanceof UploadError) return c.body(null, error.status === 403 ? 404 : error.status);
+    throw error;
+  }
+});
+
+app.put("/api/uploads/:uploadId/files/:fileId", authenticated, requireUploader, async (c) => {
+  try {
+    const status = await uploadStore().receive(
+      accountName(c) ?? "",
+      c.req.param("uploadId") ?? "",
+      c.req.param("fileId") ?? "",
+      c.req.raw.body,
+      c.req.header("content-range")
+    );
+    return c.json(status, 200);
+  } catch (error) {
+    return uploadError(c, error);
+  }
+});
+
+app.post("/api/uploads/:uploadId/commit", authenticated, requireUploader, async (c) => {
+  const options = { dryRun: false, overwrite: false };
+  if (c.req.header("content-type")?.split(";")[0] === "application/json") {
+    try {
+      const body = (await c.req.json()) as Record<string, unknown> | null;
+      for (const key of ["dryRun", "overwrite"] as const) {
+        if (!body || typeof body !== "object" || !(key in body)) continue;
+        const value = body[key];
+        if (typeof value !== "boolean") {
+          return c.json({ error: { code: "INVALID_REQUEST", message: `${key} must be true or false` } }, 400);
+        }
+        options[key] = value;
+      }
+    } catch {
+      return c.json({ error: { code: "INVALID_REQUEST", message: "Invalid JSON body" } }, 400);
+    }
+  }
+  try {
+    return c.json(
+      await uploadStore().commit(accountName(c) ?? "", c.req.param("uploadId") ?? "", options.dryRun, options.overwrite),
+      200
+    );
+  } catch (error) {
+    return uploadError(c, error);
+  }
+});
+
 // Public: plugin files are code and assets, loaded with import(), which cannot send a token.
 app.get("/plugins/:pluginId/:version/*", async (c) => {
   const match = /^\/plugins\/([^/]+)\/([^/]+)\/(.+)$/.exec(new URL(c.req.url).pathname);
@@ -436,6 +565,16 @@ export const startup = () => {
   pluginStore.cleanup().then(
     () => pluginStore.watch(),
     (error: unknown) => logger.error(`Unable to clean up plugins: ${error instanceof Error ? error.message : String(error)}`)
+  );
+  const uploads = uploadStore();
+  const cleanUploads = () =>
+    uploads.cleanup().catch((error: unknown) =>
+      logger.error(`Unable to clean up uploads: ${error instanceof Error ? error.message : String(error)}`)
+    );
+  void cleanUploads();
+  setInterval(cleanUploads, 60 * 60 * 1000).unref();
+  resumeLibraryScan().catch((error: unknown) =>
+    logger.error(`Unable to finish the stopped scan: ${error instanceof Error ? error.message : String(error)}`)
   );
   const port = Number(process.env.PORT || 16882);
   if (!doKeysExist()) void generateKeys();

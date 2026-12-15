@@ -11,6 +11,7 @@ const refreshStoreDirectory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-refr
 process.env.REFRESH_TOKEN_DB = path.join(refreshStoreDirectory, "tokens.db");
 process.env.USERS_DB = path.join(refreshStoreDirectory, "users.db");
 process.env.PLUGINS_DIR = path.join(refreshStoreDirectory, "plugins");
+process.env.UPLOADS_DIR = path.join(refreshStoreDirectory, "uploads");
 const [{ app }, refreshTokens, jwt, libraryScan, users] = await Promise.all([
   import("../../src/app.ts"),
   import("../../src/modules/refreshTokens.ts"),
@@ -49,6 +50,7 @@ after(() => {
   delete process.env.REFRESH_TOKEN_DB;
   delete process.env.USERS_DB;
   delete process.env.PLUGINS_DIR;
+  delete process.env.UPLOADS_DIR;
 });
 
 test("version is public", async () => {
@@ -529,5 +531,80 @@ test("plugins: list, install, serve, enable, disable and remove", async () => {
     assert.equal((await (await pluginRequest("/api/plugins", owner)).json()).canManage, false);
   } finally {
     await reader.cancel();
+  }
+});
+
+test("uploads need the upload right, resume, and preview before they are saved", async () => {
+  const musicRoot = mkdtempSync(path.join(os.tmpdir(), "mp3stream-upload-api-"));
+  const previousMusicPath = process.env.MUSICPATH;
+  process.env.MUSICPATH = musicRoot;
+  try {
+    await users.addUser("uploader", "uploader-password", false, true);
+    await users.addUser("listener-only", "listener-password", false, false);
+    const uploader = await jwt.generateJwt({ name: "uploader" });
+    const listener = await jwt.generateJwt({ name: "listener-only" });
+    const call = (url: string, token: string | undefined, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      return app.request(url, { ...init, headers });
+    };
+    const json = (body: unknown) => ({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    assert.equal((await call("/api/uploads", undefined)).status, 401);
+    const denied = await (await call("/api/uploads", listener)).json();
+    assert.equal(denied.canUpload, false);
+    assert.deepEqual(denied.uploads, []);
+
+    const bytes = Buffer.from("OggS fake ogg");
+    const sha256 = (await import("node:crypto")).createHash("sha256").update(bytes).digest("hex");
+    const files = [{ relativePath: "A/1.ogg", kind: "audio", size: bytes.length, sha256 }];
+    assert.equal((await call("/api/uploads", listener, json({ files }))).status, 403);
+    assert.equal((await call("/api/uploads", uploader, json({ files: [] }))).status, 400, "the contract wants a file");
+
+    const created = await call("/api/uploads", uploader, json({ files }));
+    assert.equal(created.status, 201);
+    const upload = await created.json();
+    const fileUrl = `/api/uploads/${upload.uploadId}/files/${upload.files[0].fileId}`;
+
+    const first = await call(fileUrl, uploader, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream", "Content-Range": `bytes 0-3/${bytes.length}` },
+      body: bytes.subarray(0, 4),
+    });
+    assert.equal(first.status, 200);
+    const head = await call(fileUrl, uploader, { method: "HEAD" });
+    assert.equal(head.headers.get("Upload-Offset"), "4");
+    const rest = await call(fileUrl, uploader, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream", "Content-Range": `bytes 4-${bytes.length - 1}/${bytes.length}` },
+      body: bytes.subarray(4),
+    });
+    assert.equal(rest.status, 200);
+    assert.equal((await rest.json()).received, bytes.length);
+
+    const listed = await (await call("/api/uploads", uploader)).json();
+    assert.equal(listed.canUpload, true);
+    assert.equal(listed.uploads.length, 1);
+    assert.equal((await call(`/api/uploads/${upload.uploadId}`, listener, { method: "DELETE" })).status, 403);
+
+    const scheme = await (await call("/api/uploads/naming-scheme", listener)).json();
+    assert.equal(scheme.tracks, scheme.defaults.tracks);
+    const badScheme = await call("/api/uploads/naming-scheme", uploader, {
+      ...json({ tracks: "$nope()", singleFile: "%album%" }),
+      method: "PUT",
+    });
+    assert.equal(badScheme.status, 400);
+    assert.equal((await badScheme.json()).error.code, "UPLOAD_INVALID");
+
+    assert.equal((await call(`/api/uploads/${upload.uploadId}`, uploader, { method: "DELETE" })).status, 204);
+    assert.equal((await call(fileUrl, uploader, { method: "HEAD" })).status, 404);
+  } finally {
+    if (previousMusicPath === undefined) delete process.env.MUSICPATH;
+    else process.env.MUSICPATH = previousMusicPath;
+    rmSync(musicRoot, { recursive: true, force: true });
   }
 });
