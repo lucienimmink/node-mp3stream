@@ -228,8 +228,8 @@ importers:
         specifier: 2.4.2
         version: 2.4.2
       scanner.py:
-        specifier: 2.5.0
-        version: 2.5.0
+        specifier: 2.5.1
+        version: 2.5.1
       symlink-or-copy:
         specifier: 1.3.1
         version: 1.3.1
@@ -665,8 +665,8 @@ packages:
     resolution: {integrity: sha512-b3rppTKm9T+PsVCBEOUR46GWI7fdOs00VKZ1+9c1EWDaDMvjQc6tUwuFyIprgGgTcWoVHSKrU8H31ZHA2e0RHA==}
     engines: {node: '>=10'}
 
-  scanner.py@2.5.0:
-    resolution: {integrity: sha512-tpgo62z33L4E61tNjmd7tXNrvZ/T4xqBLhumDZKNzRIbgjyeCqalVWNQwCX9a01hMgbFfdgkfsKzP3eAU6tpQA==}
+  scanner.py@2.5.1:
+    resolution: {integrity: sha512-xsuoprFmnuHHSyOavLC1agTSMyKl7diES5t1RUtldloT9ruVnBzxK22StO5r/J+f0yuuVP2tia0xaVz055k7cA==}
 
   sisteransi@1.0.5:
     resolution: {integrity: sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg==}
@@ -1063,7 +1063,7 @@ snapshots:
 
   safe-stable-stringify@2.5.0: {}
 
-  scanner.py@2.5.0: {}
+  scanner.py@2.5.1: {}
 
   sisteransi@1.0.5: {}
 
