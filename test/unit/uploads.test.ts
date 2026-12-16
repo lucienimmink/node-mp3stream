@@ -317,6 +317,23 @@ test("the files of a cue sheet keep their names: the scheme gives their folder",
   assert.match(saved, new RegExp(`^FILE "${name} - SideB.flac" WAVE`, "m"));
 });
 
+test("the files of a cue sheet stay in one folder, also when their tags differ", async () => {
+  const cue = 'FILE "One.flac" WAVE\r\n  TRACK 01 AUDIO\r\n    INDEX 01 00:00:00\r\nFILE "Two.flac" WAVE\r\n  TRACK 02 AUDIO\r\n    INDEX 01 00:00:00\r\n';
+  const upload = await uploaded([
+    ["A/One.flac", flac({}, 120), { metadata: { album: "Shadows", albumArtist: "Ulver" } }],
+    ["A/Two.flac", flac({}, 121), { metadata: { album: "Shadows", albumArtist: "Ulver Live" } }],
+    ["A/Album.cue", cue],
+  ]);
+  const result = await store.commit("ann", upload.uploadId, false);
+  assert.deepEqual(
+    result.files.map((file) => file.path),
+    ["Ulver/Ulver - Shadows/One.flac", "Ulver/Ulver - Shadows/Two.flac", "Ulver/Ulver - Shadows/Album.cue"]
+  );
+  const saved = readFileSync(path.join(music, "Ulver", "Ulver - Shadows", "Album.cue"), "utf8");
+  assert.match(saved, /^FILE "One.flac" WAVE/m);
+  assert.match(saved, /^FILE "Two.flac" WAVE/m);
+});
+
 test("a UTF-16 cue sheet claims its file", async () => {
   const cue = 'FILE "Album.flac" WAVE\r\n  TRACK 01 AUDIO\r\n    TITLE "Café"\r\n    INDEX 01 00:00:00\r\n';
   const upload = await uploaded([
