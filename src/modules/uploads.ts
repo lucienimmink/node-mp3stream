@@ -705,6 +705,20 @@ export class UploadStore {
       plans.push({ file, target, write: writable ? write : {}, added: writable ? added : [], warnings });
     }
 
+    // a cue sheet's files stay together: all go in the folder of its first
+    // file, as their tags may give each another one
+    for (const names of cueAudio.values()) {
+      const inSheet = [...names.values()]
+        .map((audio) => plans.find((plan) => plan.file === audio))
+        .filter((plan): plan is Plan => !!plan && !plan.file.replaces);
+      const folder = inSheet[0] && path.posix.dirname(inSheet[0].target);
+      if (folder === undefined) continue;
+      for (const plan of inSheet) {
+        plan.target = `${folder === "." ? "" : `${folder}/`}${path.posix.basename(plan.target)}`;
+        folders.set(path.posix.dirname(plan.file.relativePath), folder);
+      }
+    }
+
     // a name that is taken gets ` (2)`: by another file of this upload, or in
     // the collection. Before the cue sheets, whose FILE lines follow.
     const taken = new Set<string>();
