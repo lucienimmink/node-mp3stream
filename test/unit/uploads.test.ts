@@ -271,10 +271,10 @@ test("with overwrite, a taken name is taken over and the old file is kept", asyn
   assert.equal(readFileSync(path.join(data, "replaced", replaced[0]!, "Opeth", "Opeth - Damnation", name), "utf8"), "old");
 });
 
-test("a cue sheet follows its file when that file's name is taken", async () => {
+test("a cue sheet names its file as saved when that file's name is taken", async () => {
   const folder = path.join(music, "Ulver", "Ulver - Shadows");
   mkdirSync(folder, { recursive: true });
-  writeFileSync(path.join(folder, "Ulver - Shadows.flac"), "old");
+  writeFileSync(path.join(folder, "Album.flac"), "old");
   const cue = 'FILE "Album.flac" WAVE\r\n  TRACK 01 AUDIO\r\n    TITLE "One"\r\n    INDEX 01 00:00:00\r\n';
   const upload = await uploaded([
     ["A/Album.flac", flac({}, 120), { metadata: { album: "Shadows", albumArtist: "Ulver" } }],
@@ -283,9 +283,54 @@ test("a cue sheet follows its file when that file's name is taken", async () => 
   const result = await store.commit("ann", upload.uploadId, false);
   assert.deepEqual(
     result.files.map((file) => file.path),
-    ["Ulver/Ulver - Shadows/Ulver - Shadows (2).flac", "Ulver/Ulver - Shadows/Ulver - Shadows (2).cue"]
+    ["Ulver/Ulver - Shadows/Album (2).flac", "Ulver/Ulver - Shadows/Album.cue"]
   );
-  assert.match(readFileSync(path.join(folder, "Ulver - Shadows (2).cue"), "utf8"), /^FILE "Ulver - Shadows \(2\).flac" WAVE/m);
+  assert.match(readFileSync(path.join(folder, "Album.cue"), "utf8"), /^FILE "Album \(2\).flac" WAVE/m);
+});
+
+test("the files of a cue sheet keep their names: the scheme gives their folder", async () => {
+  const name = "Ayreon - The Theory Of Everything";
+  const cue = [
+    `FILE "${name} - SideA.flac" WAVE`,
+    '  TRACK 01 AUDIO',
+    '    TITLE "Prologue: The Blackboard"',
+    "    INDEX 01 00:00:00",
+    `FILE "${name} - SideB.flac" WAVE`,
+    '  TRACK 02 AUDIO',
+    '    TITLE "The Theory of Everything Part 1"',
+    "    INDEX 01 00:00:00",
+    "",
+  ].join("\r\n");
+  const metadata = { album: "The Theory Of Everything", albumArtist: "Ayreon" };
+  const upload = await uploaded([
+    [`${name}/${name} - SideA.flac`, flac({}, 120), { metadata }],
+    [`${name}/${name} - SideB.flac`, flac({}, 121), { metadata }],
+    [`${name}/${name}.cue`, cue],
+  ]);
+  const result = await store.commit("ann", upload.uploadId, false);
+  assert.deepEqual(
+    result.files.map((file) => file.path),
+    [`Ayreon/${name}/${name} - SideA.flac`, `Ayreon/${name}/${name} - SideB.flac`, `Ayreon/${name}/${name}.cue`]
+  );
+  const saved = readFileSync(path.join(music, "Ayreon", name, `${name}.cue`), "utf8");
+  assert.match(saved, new RegExp(`^FILE "${name} - SideA.flac" WAVE`, "m"));
+  assert.match(saved, new RegExp(`^FILE "${name} - SideB.flac" WAVE`, "m"));
+});
+
+test("a UTF-16 cue sheet claims its file", async () => {
+  const cue = 'FILE "Album.flac" WAVE\r\n  TRACK 01 AUDIO\r\n    TITLE "Café"\r\n    INDEX 01 00:00:00\r\n';
+  const upload = await uploaded([
+    ["A/Album.flac", flac({}, 120), { metadata: { album: "Shadows", albumArtist: "Ulver" } }],
+    ["A/Album.cue", Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(cue, "utf16le")])],
+  ]);
+  const result = await store.commit("ann", upload.uploadId, false);
+  assert.deepEqual(
+    result.files.map((file) => file.path),
+    ["Ulver/Ulver - Shadows/Album.flac", "Ulver/Ulver - Shadows/Album.cue"]
+  );
+  const saved = readFileSync(path.join(music, "Ulver", "Ulver - Shadows", "Album.cue"), "utf8");
+  assert.match(saved, /^FILE "Album.flac" WAVE/m);
+  assert.match(saved, /TITLE "Café"/);
 });
 
 test("two files with the same path get (2)", async () => {
@@ -326,7 +371,7 @@ test("a replacement takes the old file's place and details, and keeps the old fi
   assert.equal(same.files[0]!.exists, true);
 });
 
-test("a cue sheet takes its audio file's name, and names it", async () => {
+test("a cue sheet goes next to its audio file, and names it as saved", async () => {
   const cue = 'FILE "Album.wav" WAVE\r\n  TRACK 01 AUDIO\r\n    TITLE "One"\r\n    INDEX 01 00:00:00\r\n';
   const upload = await uploaded([
     ["A/Album.flac", flac({}, 120), { metadata: { album: "Shadows", albumArtist: "Ulver", year: "2007" } }],
@@ -335,10 +380,11 @@ test("a cue sheet takes its audio file's name, and names it", async () => {
   const result = await store.commit("ann", upload.uploadId, false);
   assert.deepEqual(
     result.files.map((file) => file.path),
-    ["Ulver/Ulver - Shadows/Ulver - Shadows.flac", "Ulver/Ulver - Shadows/Ulver - Shadows.cue"]
+    ["Ulver/Ulver - Shadows/Album.flac", "Ulver/Ulver - Shadows/Album.cue"]
   );
-  const saved = readFileSync(path.join(music, "Ulver", "Ulver - Shadows", "Ulver - Shadows.cue"), "utf8");
-  assert.match(saved, /^FILE "Ulver - Shadows.flac" WAVE/m);
+  const saved = readFileSync(path.join(music, "Ulver", "Ulver - Shadows", "Album.cue"), "utf8");
+  // the sheet said .wav: it names the file that is there
+  assert.match(saved, /^FILE "Album.flac" WAVE/m);
   assert.match(saved, /^REM DATE 2007/m);
   assert.match(saved, /^PERFORMER "Ulver"/m);
   assert.match(saved, /^TITLE "Shadows"/m);

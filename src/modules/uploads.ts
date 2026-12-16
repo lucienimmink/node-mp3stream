@@ -124,7 +124,8 @@ export const looksLike = (extension: string, head: Uint8Array) => {
     case "ogg":
       return ascii(0, "OggS");
     case "cue":
-      return !head.includes(0);
+      // text: UTF-16 has zero bytes, any other encoding none
+      return !!utf16Of(head) || !head.includes(0);
     case "jpg":
     case "jpeg":
       return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
@@ -167,8 +168,33 @@ const moveNew = async (from: string, to: string) => {
   await fsp.rm(from, { force: true });
 };
 
-/** Cue sheet text: UTF-8 when it decodes as it, else Windows-1252. */
+/**
+ * UTF-16, as EAC writes a "Unicode" cue sheet: by its byte order mark, or
+ * else by the zero bytes that ASCII text has in every other byte.
+ */
+const utf16Of = (bytes: Uint8Array) => {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return "utf-16le";
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return "utf-16be";
+  const sample = bytes.subarray(0, 512);
+  if (sample.length < 4) return undefined;
+  let even = 0;
+  let odd = 0;
+  sample.forEach((byte, index) => {
+    if (byte === 0) {
+      if (index % 2) odd++;
+      else even++;
+    }
+  });
+  const half = sample.length / 2;
+  if (odd > half * 0.9 && even === 0) return "utf-16le";
+  if (even > half * 0.9 && odd === 0) return "utf-16be";
+  return undefined;
+};
+
+/** Cue sheet text: UTF-16 when it says so, UTF-8 when it decodes as it, else Windows-1252. */
 const decodeCue = (bytes: Uint8Array) => {
+  const utf16 = utf16Of(bytes);
+  if (utf16) return new TextDecoder(utf16).decode(bytes);
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^﻿/, "");
   } catch {
@@ -665,9 +691,12 @@ export class UploadStore {
         const stem = path.posix.basename(file.replaces, path.posix.extname(file.replaces));
         target = `${folder === "." ? "" : `${folder}/`}${stem}.${extension}`;
       } else {
-        const pattern = cueOf.has(file) ? singleFilePattern : tracksPattern;
+        const inCue = cueOf.has(file);
+        const pattern = inCue ? singleFilePattern : tracksPattern;
         const formatted = formatPath(pattern, schemeFields(tags, file, current.codec, current.bitrate, current.samplerate), extension);
-        target = formatted.path;
+        // a file of a cue sheet keeps its name, which the sheet uses: the pattern gives its folder
+        const folder = path.posix.dirname(formatted.path);
+        target = inCue ? `${folder === "." ? "" : `${folder}/`}${path.posix.basename(file.relativePath)}` : formatted.path;
         if (formatted.missing.length) {
           warnings.push(`No ${formatted.missing.join(", ")}: the path has _ where ${formatted.missing.length > 1 ? "they go" : "it goes"}.`);
         }
@@ -677,11 +706,12 @@ export class UploadStore {
     }
 
     // a name that is taken gets ` (2)`: by another file of this upload, or in
-    // the collection. Before the cue sheets, which take their file's name.
+    // the collection. Before the cue sheets, whose FILE lines follow.
     const taken = new Set<string>();
     for (const plan of plans) await this.claim(plan, taken, overwrite);
 
-    // a cue sheet takes the name of its audio file, and names it in FILE
+    // a cue sheet keeps its name, next to its audio files; its FILE lines name
+    // them as saved, which only changes for a ` (2)` or another extension
     for (const [cue, names] of cueAudio) {
       const renamed = new Map<string, string>();
       let target: string | undefined;
@@ -693,7 +723,7 @@ export class UploadStore {
           continue;
         }
         renamed.set(name, path.posix.basename(audioPlan.target));
-        target ??= audioPlan.target.replace(/\.[^./]+$/, ".cue");
+        target ??= `${path.posix.dirname(audioPlan.target)}/${path.posix.basename(cue.relativePath)}`;
       }
       if (!cue.verified) warnings.push("The cue sheet is not received yet.");
       target ??= `${folders.get(path.posix.dirname(cue.relativePath)) ?? "Uploads"}/${path.posix.basename(cue.relativePath)}`;
