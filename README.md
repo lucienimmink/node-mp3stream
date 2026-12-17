@@ -146,7 +146,10 @@ outside the music folder. When the user saves it, the server:
    `mutagen`, so a tag the scan would miss stops the upload. ReplayGain that
    JSMusicDB measured is written with its peaks (`REPLAYGAIN_TRACK_GAIN`,
    `REPLAYGAIN_TRACK_PEAK` and the album's); a file that has its own gain
-   keeps that gain and its peak.
+   keeps that gain and its peak. A replacement takes the collection's
+   details, but fills ReplayGain the same way: only where the file has none.
+   JSMusicDB uses this to save ReplayGain it measured for collection files,
+   by sending the same file back as its own replacement.
 2. names the files with the naming scheme, a foobar2000 title formatting
    pattern that is set in JSMusicDB's preferences. The default is
    `%album artist%/%album artist% - %album%/%album artist% - %album% - $ifgreater(%totaldiscs%,1,%discnumber%.,)$num(%tracknumber%,2) - %title%`.

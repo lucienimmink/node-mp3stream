@@ -388,6 +388,58 @@ test("a replacement takes the old file's place and details, and keeps the old fi
   assert.equal(same.files[0]!.exists, true);
 });
 
+test("a replacement fills measured ReplayGain only where the file has none", async () => {
+  const folder = path.join(music, "Opeth", "Damnation");
+  mkdirSync(folder, { recursive: true });
+  const original = flac({ TITLE: "Windowpane" });
+  writeFileSync(path.join(folder, "01.flac"), original);
+  writeFileSync(path.join(folder, "02.flac"), flac({ TITLE: "In My Time of Need", REPLAYGAIN_TRACK_GAIN: "-5.00 dB" }));
+  const measured = { trackGain: -6.5234, trackPeak: 0.98765432, albumGain: -7.1, albumPeak: 0.999 };
+  const sources = { trackGain: "calculated", trackPeak: "calculated", albumGain: "calculated", albumPeak: "calculated" } as const;
+  // the collection's own files, sent again: the same bytes are sent when asked
+  const files = [
+    request("Opeth/Damnation/01.flac", original, { metadata: { ...windowpane, ...measured }, sources, replaces: "Opeth/Damnation/01.flac" }),
+    request("Opeth/Damnation/02.flac", readFileSync(path.join(folder, "02.flac")), {
+      metadata: { ...windowpane, title: "In My Time of Need", track: 2, ...measured },
+      sources,
+      replaces: "Opeth/Damnation/02.flac",
+    }),
+  ];
+  assert.equal((await store.create("ann", files)).files[0]!.exists, true, "nothing to send unless asked");
+  const upload = await store.create("ann", files, { sendAll: true });
+  for (const [index, file] of upload.files.entries()) {
+    assert.equal(file.exists, false);
+    await store.receive("ann", upload.uploadId, file.fileId, body(readFileSync(path.join(folder, index ? "02.flac" : "01.flac"))));
+  }
+  const result = await store.commit("ann", upload.uploadId, false);
+  assert.deepEqual(result.files.map((file) => file.path), ["Opeth/Damnation/01.flac", "Opeth/Damnation/02.flac"]);
+  assert.deepEqual(readdirSync(folder).sort(), ["01.flac", "02.flac"]);
+
+  const first = (await readTags(path.join(folder, "01.flac"))).tags;
+  assert.equal(first.title, "Windowpane");
+  assert.equal(first.trackGain, "-6.52 dB");
+  assert.equal(first.trackPeak, "0.987654");
+  assert.equal(first.albumGain, "-7.10 dB");
+  assert.equal(first.albumPeak, "0.999000");
+  assert.equal(result.files[0]!.tagsAdded.find((change) => change.field === "trackGain")?.source, "calculated");
+
+  // its own track gain stays, with no peak; the album's is filled
+  const second = (await readTags(path.join(folder, "02.flac"))).tags;
+  assert.equal(second.trackGain, "-5.00 dB");
+  assert.equal(second.trackPeak, undefined);
+  assert.equal(second.albumGain, "-7.10 dB");
+
+  // both files as they were are kept for 30 days
+  const replaced = readdirSync(path.join(data, "replaced"));
+  assert.equal(replaced.length, 2);
+  assert.ok(
+    replaced.some((entry) => {
+      const kept = path.join(data, "replaced", entry, "Opeth", "Damnation", "01.flac");
+      return existsSync(kept) && readFileSync(kept).equals(original);
+    })
+  );
+});
+
 test("a cue sheet goes next to its audio file, and names it as saved", async () => {
   const cue = 'FILE "Album.wav" WAVE\r\n  TRACK 01 AUDIO\r\n    TITLE "One"\r\n    INDEX 01 00:00:00\r\n';
   const upload = await uploaded([

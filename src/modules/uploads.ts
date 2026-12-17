@@ -248,6 +248,9 @@ const REPLACEMENT_FIELDS: TagField[] = [
   "recordingMbid",
 ];
 
+/** Measured, not the collection's: a replacement fills them only when empty, as an upload does. */
+const REPLAYGAIN_FIELDS: TagField[] = ["trackGain", "trackPeak", "albumGain", "albumPeak"];
+
 const text = (value: string | number | undefined) =>
   value === undefined || value === null ? "" : String(value).trim();
 
@@ -670,15 +673,16 @@ export class UploadStore {
       const added: TagChange[] = [];
       const extension = extensionOf(file.relativePath);
       const writable = (WRITABLE_TAG_TYPES as readonly string[]).includes(extension);
-      const fields: TagField[] = file.replaces ? REPLACEMENT_FIELDS : [...TAG_FIELDS];
+      const fields: TagField[] = file.replaces ? [...REPLACEMENT_FIELDS, ...REPLAYGAIN_FIELDS] : [...TAG_FIELDS];
       for (const field of fields) {
         const wanted = text(file.metadata?.[field]);
         if (!wanted) continue;
         // a gain and its peak go together: a file with its own gain keeps both
         const pair = PEAK_OF_GAIN[field];
         const have = text(current.tags[field]) || (pair ? text(current.tags[pair]) : "");
-        // a replacement takes the collection's details; an upload fills only what is empty
-        if (file.replaces ? normaliseTag(field, have) === normaliseTag(field, wanted) : have) continue;
+        // a replacement takes the collection's details; an upload, and ReplayGain, fill only what is empty
+        const takes = file.replaces && !REPLAYGAIN_FIELDS.includes(field);
+        if (takes ? normaliseTag(field, have) === normaliseTag(field, wanted) : have) continue;
         write[field] = wanted;
         added.push({ field, value: wanted, ...(file.sources?.[field] ? { source: file.sources[field] } : {}) });
       }
