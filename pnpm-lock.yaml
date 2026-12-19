@@ -190,7 +190,7 @@ importers:
         version: 1.0.0
       '@hono/node-server':
         specifier: 2.1.11
-        version: 2.1.11(hono@5.0.2)
+        version: 2.1.11(hono@5.0.3)
       '@peculiar/webcrypto':
         specifier: 2.0.0
         version: 2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0))
@@ -222,8 +222,8 @@ importers:
         specifier: 0.0.2
         version: 0.0.2
       hono:
-        specifier: 5.0.2
-        version: 5.0.2
+        specifier: 5.0.3
+        version: 5.0.3
       prompts:
         specifier: 2.4.2
         version: 2.4.2
@@ -574,8 +574,8 @@ packages:
   fs-walk@0.0.2:
     resolution: {integrity: sha512-JURMv21QJsEOt3Rnyq/8N5ujhtG/b/4lWANzZclr9HkTM5qfUycOChQJByQ8xHH4oP66o+8n5/8fis6SVlus7A==}
 
-  hono@5.0.2:
-    resolution: {integrity: sha512-vaAqPgcBs82Oe037YZbFX8gzufCZ6iUQWuRRbAdOI1Gw2CWXaJ0Ytdi0BAFyiKfMn6t7HimkOWtpldE9ne547w==}
+  hono@5.0.3:
+    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
     engines: {node: '>=22.12.0'}
 
   https-proxy-agent@7.0.6:
@@ -778,9 +778,9 @@ snapshots:
       enabled: 2.0.0
       kuler: 2.0.0
 
-  '@hono/node-server@2.1.11(hono@5.0.2)':
+  '@hono/node-server@2.1.11(hono@5.0.3)':
     dependencies:
-      hono: 5.0.2
+      hono: 5.0.3
 
   '@peculiar/asn1-schema@3.1.0(asn1js@4.1.0)':
     dependencies:
@@ -983,7 +983,7 @@ snapshots:
     dependencies:
       async: 3.2.6
 
-  hono@5.0.2: {}
+  hono@5.0.3: {}
 
   https-proxy-agent@7.0.6(supports-color@10.2.2):
     dependencies:
