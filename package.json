@@ -8,7 +8,7 @@
   "type": "module",
   "dependencies": {
     "@addasoft/titleformat": "^1.0.0",
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.13",
     "@peculiar/webcrypto": "2.0.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
