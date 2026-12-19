@@ -1,4 +1,4 @@
-FROM node:26.15.0-alpine
+FROM node:26.15.1-alpine
 
 # renovate: datasource=npm depName=pnpm
 ARG PNPM_VERSION=12.29.0
