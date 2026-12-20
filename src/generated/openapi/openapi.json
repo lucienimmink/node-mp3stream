@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "6.3.0",
+    "version": "6.4.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -3196,6 +3196,12 @@
             }
           },
           "nowPlayingOverlays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginItemContribution"
+            }
+          },
+          "nowPlayingVisualizers": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PluginItemContribution"
