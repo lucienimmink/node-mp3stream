@@ -37,5 +37,7 @@ export const operationImplementations = {
   commitUpload: "commitUpload",
   getNamingScheme: "getNamingScheme",
   setNamingScheme: "setNamingScheme",
+  getTelemetryStatus: "getTelemetryStatus",
+  createTelemetryReport: "createTelemetryReport",
   getVersion: "getVersion",
 } satisfies OperationImplementations;
