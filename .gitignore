@@ -21,6 +21,7 @@ users.db
 public/*
 .vscode
 .env
+.env.docker
 
 progress.txt
 node-music.json
