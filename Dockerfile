@@ -1,7 +1,7 @@
 FROM node:26.15.1-alpine
 
 # renovate: datasource=npm depName=pnpm
-ARG PNPM_VERSION=12.29.0
+ARG PNPM_VERSION=12.30.1
 RUN npm install --global pnpm@${PNPM_VERSION}
 
 RUN apk update \
