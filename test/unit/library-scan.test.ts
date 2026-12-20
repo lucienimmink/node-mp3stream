@@ -147,6 +147,13 @@ test("a scan that a restart stopped is finished at startup", async () => {
       return child;
     },
   };
+  const until = async (check: () => boolean) => {
+    const deadline = Date.now() + 10_000;
+    while (!check() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(check());
+  };
 
   try {
     // nothing was left to do
@@ -159,13 +166,10 @@ test("a scan that a restart stopped is finished at startup", async () => {
     await startLibraryScan(runtime, ["Ulver/Shadows"]);
     assert.deepEqual(JSON.parse(readFileSync(outstanding, "utf8")), { folders: ["Opeth/Damnation", "Ulver/Shadows"] });
     finish();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // finish ends the latest scan, so the waiting one has to have started
+    await until(() => runs.length === 2);
     finish();
-    const deadline = Date.now() + 3000;
-    while (existsSync(outstanding) && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    assert.equal(existsSync(outstanding), false);
+    await until(() => !existsSync(outstanding));
 
     // what a restart stopped
     mkdirSync(database, { recursive: true });
@@ -174,13 +178,14 @@ test("a scan that a restart stopped is finished at startup", async () => {
     await resumeLibraryScan(runtime);
     assert.deepEqual(runs, [["--only", "Opeth/Deliverance"]]);
     finish();
+    // the scan still writes to MUSICDB when it ends
+    await until(() => !existsSync(outstanding));
   } finally {
     finish();
     if (previousMusicPath === undefined) delete process.env.MUSICPATH;
     else process.env.MUSICPATH = previousMusicPath;
     if (previousMusicDb === undefined) delete process.env.MUSICDB;
     else process.env.MUSICDB = previousMusicDb;
-    await new Promise((resolve) => setTimeout(resolve, 50));
     rmSync(directory, { recursive: true, force: true });
   }
 });
