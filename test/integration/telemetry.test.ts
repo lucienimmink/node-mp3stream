@@ -127,6 +127,21 @@ after(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+/** Whether all that the last test looks for has reached the collector. */
+function everythingArrived(mediaId: string): boolean {
+  const hasSpan = (name: string, status: number) =>
+    spans.some((span) => span.name === name && attribute(span, "http.response.status_code") === status);
+  const hasLine = (text: string) => logLines.some((line) => line.body.stringValue?.includes(text));
+  return hasSpan("POST /api/media", 201)
+    && hasSpan("GET /api/media/:token", 206)
+    && hasSpan("GET /api/media/:token", 500)
+    && hasSpan("GET static", 404)
+    && hasLine(`Unable to send audio ${mediaId}`)
+    && hasLine("unknown or expired token")
+    && spans.some((span) => span.service === "jsmusicdb")
+    && logLines.some((line) => line.service === "jsmusicdb");
+}
+
 const sendReport = (body: unknown, as = authorization) =>
   fetch(`${base}/api/telemetry`, {
     method: "POST",
@@ -209,7 +224,14 @@ test("a request, its audio and its log lines end up in the caller's trace", asyn
   assert.equal((await fetch(`${base}/api/media/unknown-token`)).status, 404);
   assert.equal((await fetch(`${base}/no-such-file-here`)).status, 404);
 
-  // Stopping sends what is still waiting, so there is no need to wait for the timer.
+  // Stopping sends what is still waiting, so there is no need to wait for the timer. Except on
+  // Windows, which has no SIGTERM: kill ends the process at once, without running its handler.
+  if (process.platform === "win32") {
+    const deadline = Date.now() + 20_000;
+    while (!everythingArrived(mediaId) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
   const stopped = once(server, "exit");
   server.kill("SIGTERM");
   const [, signal] = await stopped;
