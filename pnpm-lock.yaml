@@ -189,8 +189,8 @@ importers:
         specifier: ^1.0.0
         version: 1.0.0
       '@hono/node-server':
-        specifier: 2.1.11
-        version: 2.1.11(hono@5.0.2)
+        specifier: 2.1.13
+        version: 2.1.13(hono@5.0.2)
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -215,11 +215,9 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 3.2.0
         version: 3.2.0(@opentelemetry/api@1.10.0)
-        specifier: 2.1.13
-        version: 2.1.13(hono@5.0.2)
       '@peculiar/webcrypto':
         specifier: 2.0.0
-        version: 2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0))
+        version: 2.0.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0))
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -392,8 +390,8 @@ packages:
     resolution: {integrity: sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==}
     engines: {node: '>=14'}
 
-  '@peculiar/asn1-schema@3.1.0':
-    resolution: {integrity: sha512-YYlOD0XlKWKuSw9SwN1IiD6qQ4mFd4zOzDd+8u1yJhTdIuy30vTjjbEInoAKj+xzRfjNHluSxXnJSyzFMqrtaQ==}
+  '@peculiar/asn1-schema@3.1.1':
+    resolution: {integrity: sha512-VNGkl1UooawbnXXjz73CdQ0r33IjPibjEGMzBaY21iHx9k7QDqg8tsRFUs05iyKDtrlll+/wYlr3e54Iqs1dNA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       asn1js: ^4.0.0
@@ -947,7 +945,7 @@ snapshots:
 
   '@opentelemetry/semantic-conventions@1.45.0': {}
 
-  '@peculiar/asn1-schema@3.1.0(asn1js@4.1.0)':
+  '@peculiar/asn1-schema@3.1.1(asn1js@4.1.0)':
     dependencies:
       '@peculiar/utils': 4.1.1
       asn1js: 4.1.0
@@ -956,12 +954,12 @@ snapshots:
 
   '@peculiar/utils@4.1.1': {}
 
-  '@peculiar/webcrypto@2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0))':
+  '@peculiar/webcrypto@2.0.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0))':
     dependencies:
-      '@peculiar/asn1-schema': 3.1.0(asn1js@4.1.0)
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
       '@peculiar/json-schema': 3.0.0
       '@peculiar/utils': 4.1.1
-      webcrypto-core: 2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0)
+      webcrypto-core: 2.0.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0)
 
   '@redocly/ajv@8.11.2':
     dependencies:
@@ -1291,9 +1289,9 @@ snapshots:
 
   util-deprecate@1.0.2: {}
 
-  webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.0(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0):
+  webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0):
     dependencies:
-      '@peculiar/asn1-schema': 3.1.0(asn1js@4.1.0)
+      '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
       '@peculiar/json-schema': 3.0.0
       '@peculiar/utils': 4.1.1
       asn1js: 4.1.0
