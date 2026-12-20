@@ -52,6 +52,12 @@ You have to make sure that the cert and key are up-to-date and valid.
 
 Included is a dockerfile to create and run a containerized version of node-mp3stream.
 
+Create the settings for the container, and change them where needed:
+`cp .env.docker.example .env.docker`
+
+The build copies `.env.docker` into the image. Do not put secrets in it if you
+publish the image; pass those with `-e` when you run the container.
+
 Build the container by issuing the command
 `pnpm run docker:build`
 
