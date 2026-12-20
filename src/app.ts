@@ -6,6 +6,7 @@ import https from "node:https";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Readable } from "node:stream";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
@@ -17,12 +18,15 @@ import { denySecureFiles } from "./middleware/denySecureFiles.ts";
 import { accountName, bearerAuth } from "./middleware/bearerAuth.ts";
 import { requirePluginManager } from "./middleware/requirePluginManager.ts";
 import { errorResponse } from "./middleware/errorHandler.ts";
+import { holdRequestSpan, telemetry } from "./middleware/telemetry.ts";
 import { rejectLegacyJwt, validateJsonBody } from "./openapi/validation.ts";
 import { doKeysExist, generateKeys, crypto, cryptoAlgorithm } from "./modules/crypto.ts";
 import { generateJwt, getJwtSecret } from "./modules/jwt.ts";
 import { issueRefreshToken, rotateRefreshToken } from "./modules/refreshTokens.ts";
 import { canManagePlugins, canUpload, checkUser, migrateUsers } from "./modules/db.ts";
-import createLogger from "./modules/logger.ts";
+import createLogger, { localOnly } from "./modules/logger.ts";
+import { forwardReport, maxReportBytes, reportTooSoon, type TelemetryReport } from "./modules/clientReports.ts";
+import { startTelemetry, stopTelemetry, telemetryEnabled } from "./modules/telemetry.ts";
 import { createMediaResource, consumeMediaToken, readFileRange } from "./modules/mediaTokens.ts";
 import { publishSse, registerSseClient, writeSse } from "./modules/sseClients.ts";
 import { getLibraryScanProgress, resumeLibraryScan, startLibraryScan } from "./modules/libraryScan.ts";
@@ -42,6 +46,7 @@ import { WRITABLE_TAG_TYPES } from "./modules/tags.ts";
 export const app = new Hono();
 const logger = createLogger("app");
 
+app.use("*", telemetry);
 app.use("*", denySecureFiles);
 app.use("*", rejectLegacyJwt);
 app.use("*", cors);
@@ -71,23 +76,30 @@ const protectedRoute = (handler: (c: Context) => Response | Promise<Response>) =
   };
 
 app.post("/authenticate", validateJsonBody("authenticate"), async (c) => {
+  let step = "reading the private key";
   try {
     const body = await c.req.json<{ encryptedPayload: string }>();
     const payloadBuffer = Buffer.from(body.encryptedPayload, "base64");
     const privateKeyJSON = JSON.parse(fs.readFileSync("./.private-key.json", "utf8"));
     const privateKey = await crypto.subtle.importKey("jwk", privateKeyJSON, cryptoAlgorithm, false, ["decrypt"]);
+    step = "decrypting the credentials";
     const decrypted = await crypto.subtle.decrypt({ name: cryptoAlgorithm.name }, privateKey, payloadBuffer);
+    step = "reading the credentials";
     const credentials = JSON.parse(new TextDecoder().decode(decrypted)) as { name?: unknown; password?: unknown };
     if (typeof credentials.name !== "string" || typeof credentials.password !== "string") {
       return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
     }
+    step = "checking the account";
     if (!(await checkUser(credentials.name, credentials.password))) {
       return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
     }
+    step = "issuing tokens";
     const jwt = await generateJwt({ name: credentials.name });
     const refreshToken = issueRefreshToken(credentials.name);
     return c.json({ jwt, refreshToken }, 200);
-  } catch {
+  } catch (error) {
+    // Never the error's message: JSON.parse quotes the text it failed on, here a key or a password.
+    logger.error(`Sign-in failed while ${step}: ${errorName(error)}`);
     return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
   }
 });
@@ -130,6 +142,7 @@ app.post(
     const body = await c.req.json<{ path: string; purpose: "browser" | "renderer"; targetId?: string }>();
     try {
       const resource = await createMediaResource(body.path);
+      trace.getActiveSpan()?.setAttribute("media.id", resource.id);
       const protocol = process.env.USESSL === "true" ? "https" : "http";
       const host = c.req.header("host") || `localhost:${process.env.PORT || 16882}`;
       return c.json({
@@ -147,6 +160,7 @@ app.post(
       if (error instanceof Error && error.message === "FORBIDDEN_PATH") {
         return c.json({ error: { code: "FORBIDDEN", message: "Media path is outside MUSICPATH" } }, 403);
       }
+      logger.error(`Unable to open ${forLog(body.path)}: ${error instanceof Error ? error.message : String(error)}`);
       return c.json({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } }, 500);
     }
   }
@@ -154,10 +168,16 @@ app.post(
 
 app.get("/api/media/:token", async (c) => {
   const resource = consumeMediaToken(c.req.param("token"));
-  if (!resource) return c.body(null, 404);
+  if (!resource) {
+    // After 15 minutes, or a restart of the server.
+    logger.warn("Audio requested with an unknown or expired token");
+    return c.body(null, 404);
+  }
+  trace.getActiveSpan()?.setAttribute("media.id", resource.id);
   try {
     const range = await readFileRange(resource.filePath, c.req.header("range"));
     const stream = fs.createReadStream(resource.filePath, { start: range.start, end: range.end });
+    followMediaStream(c, stream, resource.id);
     const mime = getMimeType(resource.filePath);
     const headers = new Headers({ "Content-Type": mime, "Accept-Ranges": "bytes", "Content-Length": String(range.end - range.start + 1) });
     if (range.status === 206) headers.set("Content-Range", `bytes ${range.start}-${range.end}/${range.size}`);
@@ -166,9 +186,31 @@ app.get("/api/media/:token", async (c) => {
     if (error instanceof Error && error.message === "INVALID_RANGE") {
       return c.body(null, 416, { "Content-Range": "bytes */0" });
     }
+    logger.error(`Unable to send audio ${resource.id}: ${error instanceof Error ? error.message : String(error)}`);
     return c.body(null, 500);
   }
 });
+
+/** Records how sending an audio file ended, which is long after the response has started. */
+function followMediaStream(c: Context, stream: fs.ReadStream, mediaId: string): void {
+  const span = holdRequestSpan(c);
+  stream.on("error", (error) => {
+    logger.error(`Reading audio ${mediaId} failed after ${stream.bytesRead} bytes: ${error.message}`);
+    span?.setStatus({ code: SpanStatusCode.ERROR, message: "Reading the file failed" });
+  });
+  stream.on("close", () => {
+    // A browser often closes early: it has buffered enough, or the listener skipped the track.
+    const outcome = stream.errored ? "read-error" : stream.readableEnded ? "complete" : "closed-by-client";
+    span?.setAttributes({ "media.outcome": outcome, "media.bytes_read": stream.bytesRead });
+    span?.end();
+  });
+}
+
+/** What kind of error it was, without its message. */
+function errorName(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown error";
+  return "code" in error && typeof error.code === "string" ? error.code : error.name;
+}
 
 function getMimeType(filePath: string): string {
   switch (path.extname(filePath).toLowerCase()) {
@@ -180,6 +222,38 @@ function getMimeType(filePath: string): string {
     default: return "audio/mpeg";
   }
 }
+
+app.get("/api/telemetry", protectedRoute((c) => {
+  c.header("Cache-Control", "no-store");
+  return c.json({ enabled: telemetryEnabled() });
+}));
+
+app.post(
+  "/api/telemetry",
+  async (c, next) => {
+    await bearerAuth(c, next);
+  },
+  async (c, next) => {
+    if (!telemetryEnabled()) {
+      return c.json({ error: { code: "TELEMETRY_DISABLED", message: "Telemetry is off" } }, 404);
+    }
+    const wait = reportTooSoon(accountName(c) ?? "");
+    if (wait !== undefined) {
+      c.header("Retry-After", String(wait));
+      return c.json({ error: { code: "TOO_MANY_REPORTS", message: "Too many reports" } }, 429);
+    }
+    return next();
+  },
+  bodyLimit({
+    maxSize: maxReportBytes,
+    onError: (c) => c.json({ error: { code: "REPORT_TOO_LARGE", message: "The report is too large" } }, 413),
+  }),
+  validateJsonBody("createTelemetryReport"),
+  async (c) => {
+    forwardReport(await c.req.json<TelemetryReport>(), accountName(c) ?? "", c.req.header("user-agent"));
+    return c.body(null, 204);
+  }
+);
 
 app.get("/stream", protectedRoute(async (c) => {
   const response = streamSSE(c, async (stream) => {
@@ -558,7 +632,22 @@ app.use("*", async (c, next) => {
 app.use("*", serveStatic({ root: "./public" }));
 app.notFound((c) => c.text("Not Found", 404));
 
+/** Without these handlers the last seconds before a stop would never be sent. */
+function stopTelemetryOnExit() {
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.once(signal, () => {
+      // The handler is gone by now, so the signal ends the process the way it normally does.
+      void stopTelemetry().finally(() => process.kill(process.pid, signal));
+    });
+  }
+}
+
 export const startup = () => {
+  const sending = startTelemetry({
+    info: (message) => logger.info(message),
+    localWarning: (message) => logger.warn(message, localOnly),
+  });
+  if (sending) stopTelemetryOnExit();
   getJwtSecret();
   migrateUsers();
   const pluginStore = getPluginStore();

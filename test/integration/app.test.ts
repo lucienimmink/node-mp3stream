@@ -610,3 +610,15 @@ test("uploads need the upload right, resume, and preview before they are saved",
     rmSync(musicRoot, { recursive: true, force: true });
   }
 });
+
+test("without a collector, telemetry is off", async () => {
+  const headers = {
+    Authorization: `Bearer ${await jwt.generateJwt({ name: "test-user" })}`,
+    "Content-Type": "application/json",
+  };
+  const status = await app.request("/api/telemetry", { headers });
+  assert.deepEqual(await status.json(), { enabled: false });
+  const report = await app.request("/api/telemetry", { method: "POST", headers, body: "{}" });
+  assert.equal(report.status, 404);
+  assert.equal((await app.request("/api/telemetry")).status, 401);
+});

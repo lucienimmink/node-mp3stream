@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { trace, type SpanContext } from "@opentelemetry/api";
 import { realpath, stat } from "node:fs/promises";
 
 export interface MediaResource {
@@ -8,6 +9,8 @@ export interface MediaResource {
   token: string;
   filePath: string;
   expiresAt: Date;
+  /** The request that made this resource, so the audio requests can join its trace. */
+  createdBy?: SpanContext;
 }
 
 const resources = new Map<string, MediaResource>();
@@ -44,7 +47,14 @@ export async function createMediaResource(requestPath: string): Promise<MediaRes
   const fileStat = await stat(realFile);
   if (!fileStat.isFile()) throw new Error("NOT_FOUND");
   const token = randomBytes(24).toString("base64url");
-  const resource = { id: randomBytes(4).toString("hex"), token, filePath: realFile, expiresAt: new Date(Date.now() + lifetimeMs) };
+  const createdBy = trace.getActiveSpan()?.spanContext();
+  const resource: MediaResource = {
+    id: randomBytes(4).toString("hex"),
+    token,
+    filePath: realFile,
+    expiresAt: new Date(Date.now() + lifetimeMs),
+    ...(createdBy && { createdBy }),
+  };
   pruneExpired();
   resources.set(token, resource);
   return resource;
@@ -54,6 +64,10 @@ function pruneExpired(now = Date.now()) {
   for (const [key, resource] of resources) {
     if (resource.expiresAt.getTime() <= now) resources.delete(key);
   }
+}
+
+export function mediaTraceParent(token: string): SpanContext | undefined {
+  return resources.get(token)?.createdBy;
 }
 
 export function consumeMediaToken(token: string): MediaResource | null {

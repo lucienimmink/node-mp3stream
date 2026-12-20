@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "6.2.0",
+    "version": "6.3.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -2055,6 +2055,126 @@
         }
       }
     },
+    "/api/telemetry": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getTelemetryStatus",
+        "summary": "Ask whether the server collects telemetry",
+        "description": "Only when `enabled` is true may a client send a `traceparent` header\n(W3C Trace Context) with its other requests, and reports to\n`POST /api/telemetry`. Servers without this operation answer `404`,\nwhich means the same as `enabled: false`; they also reject the header\nin a CORS preflight.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether telemetry is on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "createTelemetryReport",
+        "summary": "Report problems and request timings of a client",
+        "description": "The server passes the report on to its telemetry collector, under the\naccount of the Bearer token. Times are corrected with the difference\nbetween `sentAt` and the server's clock.\n\nA report must not contain tokens, media URLs, query strings or the\ncontents of requests and responses. The server removes what it\nrecognises as such. A report is at most 64 KB, and an account may send\n10 a minute.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelemetryReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The report was accepted."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "description": "Telemetry is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "TELEMETRY_DISABLED",
+                    "message": "Telemetry is off"
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The report is larger than 64 KB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "REPORT_TOO_LARGE",
+                    "message": "The report is too large"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The account sent too many reports.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before the next report.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "TOO_MANY_REPORTS",
+                    "message": "Too many reports"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/version": {
       "get": {
         "tags": [
@@ -3947,6 +4067,244 @@
                 }
               }
             }
+          }
+        }
+      },
+      "TelemetryStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TraceId": {
+        "type": "string",
+        "description": "W3C trace id.",
+        "pattern": "^(?!0{32})[0-9a-f]{32}$"
+      },
+      "SpanId": {
+        "type": "string",
+        "description": "W3C span id.",
+        "pattern": "^(?!0{16})[0-9a-f]{16}$"
+      },
+      "TelemetryReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "appVersion",
+          "sentAt",
+          "problems",
+          "spans"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Random, and new on every page load.",
+            "pattern": "^[0-9a-f]{32}$"
+          },
+          "appVersion": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The client's clock when it sent the report."
+          },
+          "problems": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/TelemetryProblem"
+            }
+          },
+          "spans": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/TelemetrySpan"
+            }
+          }
+        }
+      },
+      "TelemetryProblem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "level",
+          "at",
+          "message"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`error`: uncaught. `api`: a failed or slow request to the server.\n`playback`, `events`, `plugin`, `worker`: that part of the client.\n",
+            "enum": [
+              "error",
+              "api",
+              "playback",
+              "events",
+              "plugin",
+              "worker"
+            ]
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warn",
+              "info"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "stack": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "count": {
+            "type": "integer",
+            "description": "How often it happened in a row.",
+            "minimum": 1,
+            "maximum": 1000000
+          },
+          "traceId": {
+            "$ref": "#/components/schemas/TraceId"
+          },
+          "spanId": {
+            "$ref": "#/components/schemas/SpanId"
+          },
+          "details": {
+            "$ref": "#/components/schemas/TelemetryProblemDetails"
+          }
+        }
+      },
+      "TelemetryProblemDetails": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "type": "string",
+            "maxLength": 10
+          },
+          "route": {
+            "type": "string",
+            "description": "The path of this document, such as `/api/media/{token}`.",
+            "maxLength": 100
+          },
+          "status": {
+            "type": "integer",
+            "description": "HTTP status; 0 when there was no answer.",
+            "minimum": 0,
+            "maximum": 599
+          },
+          "code": {
+            "type": "string",
+            "description": "The server's error code.",
+            "maxLength": 60
+          },
+          "durationMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "mediaId": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "mediaError": {
+            "type": "integer",
+            "description": "Code of the audio element's MediaError."
+          },
+          "networkState": {
+            "type": "integer"
+          },
+          "readyState": {
+            "type": "integer"
+          },
+          "position": {
+            "type": "number",
+            "description": "Seconds into the track.",
+            "minimum": 0
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pluginId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "pluginVersion": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "TelemetrySpan": {
+        "type": "object",
+        "description": "One request to the server, as the client saw it.",
+        "additionalProperties": false,
+        "required": [
+          "traceId",
+          "spanId",
+          "method",
+          "route",
+          "startedAt",
+          "durationMs",
+          "status"
+        ],
+        "properties": {
+          "traceId": {
+            "$ref": "#/components/schemas/TraceId"
+          },
+          "spanId": {
+            "$ref": "#/components/schemas/SpanId"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          },
+          "route": {
+            "type": "string",
+            "description": "The path of this document, such as `/api/media/{token}`.",
+            "pattern": "^/[A-Za-z0-9/_.{}-]*$",
+            "maxLength": 100
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMs": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "status": {
+            "type": "integer",
+            "description": "HTTP status; 0 when there was no answer.",
+            "minimum": 0,
+            "maximum": 599
           }
         }
       }
