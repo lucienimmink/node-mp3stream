@@ -41,6 +41,7 @@
     "dev": "node --watch src/app.ts",
     "users": "node src/cli/users.ts",
     "plugins": "node src/cli/plugins.ts",
+    "uploads": "node src/cli/uploads.ts",
     "spec:lint": "redocly lint api-spec/openapi.yaml",
     "spec:bundle": "redocly bundle api-spec/openapi.yaml --output src/generated/openapi/openapi.json",
     "spec:generate": "node scripts/generate-openapi.mjs",
