@@ -1,7 +1,7 @@
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readTags } from "../../src/modules/tags.ts";
@@ -471,6 +471,32 @@ test("uploads that are not committed go after a day, replaced files after 30 day
   await rejects(store.cancel("bob", cancelled.uploadId), 403, "UPLOAD_FORBIDDEN");
   await store.cancel("ann", cancelled.uploadId);
   assert.equal(existsSync(path.join(data, "staging", cancelled.uploadId)), false);
+});
+
+test("replaced files are listed, and removed by age or all at once", async () => {
+  const keep = (id: string, file: string, content: string, daysAgo: number) => {
+    const folder = path.join(data, "replaced", id);
+    mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+    writeFileSync(path.join(folder, file), content);
+    const when = new Date(clock - daysAgo * 24 * 60 * 60 * 1000);
+    utimesSync(folder, when, when);
+  };
+  assert.deepEqual(await store.listReplaced(), []);
+  keep("new", "Opeth/Damnation/01.mp3", "12345", 2);
+  keep("old", "Opeth/Blackwater Park/01.flac", "1234567890", 20);
+
+  const listed = await store.listReplaced();
+  assert.deepEqual(listed.map((entry) => [entry.id, entry.files, entry.size]), [
+    ["old", ["Opeth/Blackwater Park/01.flac"], 10],
+    ["new", ["Opeth/Damnation/01.mp3"], 5],
+  ]);
+
+  assert.deepEqual((await store.removeReplaced(10 * 24 * 60 * 60 * 1000)).map((entry) => entry.id), ["old"]);
+  assert.deepEqual(readdirSync(path.join(data, "replaced")), ["new"]);
+  await store.cleanup();
+  assert.deepEqual(readdirSync(path.join(data, "replaced")), ["new"]);
+  assert.deepEqual((await store.removeReplaced()).map((entry) => entry.id), ["new"]);
+  assert.deepEqual(readdirSync(path.join(data, "replaced")), []);
 });
 
 test("the naming scheme is checked before it is saved", async () => {

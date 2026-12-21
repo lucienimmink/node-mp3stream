@@ -961,12 +961,49 @@ export class UploadStore {
         await this.exclusive(id, () => fsp.rm(this.stagingDir(id), { recursive: true, force: true }));
       }
     }
-    for (const entry of await fsp.readdir(path.join(this.root, "replaced")).catch(() => [] as string[])) {
-      const folder = path.join(this.root, "replaced", entry);
-      const stats = await fsp.stat(folder).catch(() => undefined);
-      if (stats && now - stats.mtimeMs > REPLACED_LIFETIME_MS) await fsp.rm(folder, { recursive: true, force: true });
-    }
+    await this.removeReplaced(REPLACED_LIFETIME_MS);
   }
+
+  /** The replaced collection files that are kept, oldest first. */
+  async listReplaced(): Promise<ReplacedEntry[]> {
+    const entries: ReplacedEntry[] = [];
+    for (const id of await fsp.readdir(path.join(this.root, "replaced")).catch(() => [] as string[])) {
+      const folder = path.join(this.root, "replaced", id);
+      const stats = await fsp.stat(folder).catch(() => undefined);
+      if (!stats?.isDirectory()) continue;
+      const files: string[] = [];
+      let size = 0;
+      for (const entry of await fsp.readdir(folder, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const absolute = path.join(entry.parentPath, entry.name);
+        files.push(path.relative(folder, absolute).split(path.sep).join("/"));
+        size += (await fsp.stat(absolute).catch(() => undefined))?.size ?? 0;
+      }
+      entries.push({ id, replacedAt: new Date(stats.mtimeMs).toISOString(), ageMs: this.now() - stats.mtimeMs, files, size });
+    }
+    return entries.sort((a, b) => b.ageMs - a.ageMs);
+  }
+
+  /** Removes the replaced files kept for longer than `olderThanMs`; 0 removes them all. */
+  async removeReplaced(olderThanMs = 0): Promise<ReplacedEntry[]> {
+    const removed: ReplacedEntry[] = [];
+    for (const entry of await this.listReplaced()) {
+      if (entry.ageMs < olderThanMs) continue;
+      await fsp.rm(path.join(this.root, "replaced", entry.id), { recursive: true, force: true });
+      removed.push(entry);
+    }
+    return removed;
+  }
+}
+
+export interface ReplacedEntry {
+  /** The folder in `replaced/` that holds the files. */
+  id: string;
+  replacedAt: string;
+  ageMs: number;
+  /** Paths as they were in the music folder. */
+  files: string[];
+  size: number;
 }
 
 const artRank = (file: string) => {

@@ -214,6 +214,17 @@ file's name and its own extension. The old file moves to
 `public/data/secure/uploads/replaced` and is removed after 30 days; getting it
 back is done by hand. Uploads that are not saved are removed after 24 hours.
 
+To see the replaced files, or remove them before the 30 days are up:
+
+```
+pnpm uploads replaced                       # lists them, with their size
+pnpm uploads clean                          # removes all of them; asks first
+pnpm uploads clean --older-than 7           # only those replaced more than 7 days ago
+pnpm uploads clean --yes                    # does not ask
+```
+
+In Docker: `docker exec -it <container> pnpm uploads clean`.
+
 | Setting                | Default                          | What it does                        |
 | ---------------------- | -------------------------------- | ----------------------------------- |
 | `UPLOADS_DIR`          | `public/data/secure/uploads`     | Staging, replaced files and hashes  |
