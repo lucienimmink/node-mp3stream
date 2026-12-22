@@ -190,7 +190,7 @@ importers:
         version: 1.0.0
       '@hono/node-server':
         specifier: 2.1.13
-        version: 2.1.13(hono@5.0.3)
+        version: 2.1.13(hono@5.0.4)
       '@opentelemetry/api':
         specifier: 1.10.0
         version: 1.10.0
@@ -246,8 +246,8 @@ importers:
         specifier: 0.0.2
         version: 0.0.2
       hono:
-        specifier: 5.0.3
-        version: 5.0.3
+        specifier: 5.0.4
+        version: 5.0.4
       prompts:
         specifier: 2.4.2
         version: 2.4.2
@@ -669,8 +669,8 @@ packages:
   fs-walk@0.0.2:
     resolution: {integrity: sha512-JURMv21QJsEOt3Rnyq/8N5ujhtG/b/4lWANzZclr9HkTM5qfUycOChQJByQ8xHH4oP66o+8n5/8fis6SVlus7A==}
 
-  hono@5.0.3:
-    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
+  hono@5.0.4:
+    resolution: {integrity: sha512-W/f29eDpgufXaNC7fciTRv5kWzK8clsJ5a6iK2qqqFA/z+t+Px7XkzV57TTwwOPLZEi2eCzYBEePyJ/vHQQ4nQ==}
     engines: {node: '>=22.12.0'}
 
   https-proxy-agent@7.0.6:
@@ -873,9 +873,9 @@ snapshots:
       enabled: 2.0.0
       kuler: 2.0.0
 
-  '@hono/node-server@2.1.13(hono@5.0.3)':
+  '@hono/node-server@2.1.13(hono@5.0.4)':
     dependencies:
-      hono: 5.0.3
+      hono: 5.0.4
 
   '@opentelemetry/api@1.10.0': {}
 
@@ -1146,7 +1146,7 @@ snapshots:
     dependencies:
       async: 3.2.6
 
-  hono@5.0.3: {}
+  hono@5.0.4: {}
 
   https-proxy-agent@7.0.6(supports-color@10.2.2):
     dependencies:
