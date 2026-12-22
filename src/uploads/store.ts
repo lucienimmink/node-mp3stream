@@ -5,10 +5,10 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { DEFAULT_SCHEME, formatPath, numbered, parse, type Fields } from "@addasoft/titleformat";
-import createLogger from "./logger.ts";
-import { isWithin } from "./mediaTokens.ts";
-import { forLog } from "./requestPath.ts";
-import { readTags, TAG_FIELDS, WRITABLE_TAG_TYPES, writeTags, type TagField, type Tags } from "./tags.ts";
+import createLogger from "../platform/logger.ts";
+import { isWithin } from "../library/media.ts";
+import { forLog } from "../platform/requestPath.ts";
+import { readTags, TAG_FIELDS, WRITABLE_TAG_TYPES, writeTags, type TagField, type Tags } from "../library/tags.ts";
 
 const logger = createLogger("uploads");
 

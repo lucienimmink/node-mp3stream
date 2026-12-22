@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DlnaRenderer } from "../../src/modules/playback/dlna.ts";
-import { PlaybackError } from "../../src/modules/playback/errors.ts";
-import { PlaybackSession, type QueueItem } from "../../src/modules/playback/session.ts";
-import { fetchDeviceDescription } from "../../src/modules/playback/ssdp.ts";
+import { DlnaRenderer } from "../../src/playback/dlna.ts";
+import { PlaybackError } from "../../src/playback/errors.ts";
+import { PlaybackSession, type QueueItem } from "../../src/playback/session.ts";
+import { fetchDeviceDescription } from "../../src/playback/ssdp.ts";
 import { startFakeDlna, type FakeDlnaOptions } from "../helpers/fakeDlna.ts";
 
 const POLL_MS = 25;

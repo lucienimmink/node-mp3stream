@@ -12,7 +12,7 @@ import {
   readFileRange,
   rendererBaseUrl,
   revokeMediaToken,
-} from "../../src/modules/mediaTokens.ts";
+} from "../../src/library/media.ts";
 
 test("isWithin rejects parent traversal", () => {
   assert.equal(isWithin("C:\\music", "D:\\music"), false);

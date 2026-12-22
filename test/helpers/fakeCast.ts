@@ -3,7 +3,7 @@
 // media player, which plays in real time and ends at durationMs.
 import net from "node:net";
 import type { AddressInfo } from "node:net";
-import { DEFAULT_MEDIA_RECEIVER, encodeMessage, MessageReader, NAMESPACE } from "../../src/modules/playback/castv2.ts";
+import { DEFAULT_MEDIA_RECEIVER, encodeMessage, MessageReader, NAMESPACE } from "../../src/playback/castv2.ts";
 
 export interface FakeCastOptions {
   durationMs?: number;

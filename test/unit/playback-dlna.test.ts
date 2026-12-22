@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DlnaRenderer, didlLite, formatUpnpTime, parseProtocolInfo, parseUpnpTime } from "../../src/modules/playback/dlna.ts";
-import { PlaybackError } from "../../src/modules/playback/errors.ts";
-import { normalizeMimeType, playsType } from "../../src/modules/playback/renderer.ts";
-import { fetchDeviceDescription, parseDeviceDescription, parseSsdpNotify, parseSsdpResponse } from "../../src/modules/playback/ssdp.ts";
-import { announcedLocations, forgetAnnouncements, PlaybackService, rememberAnnouncement } from "../../src/modules/playback/service.ts";
-import { escapeXml, unescapeXml, xmlText } from "../../src/modules/playback/xml.ts";
+import { DlnaRenderer, didlLite, formatUpnpTime, parseProtocolInfo, parseUpnpTime } from "../../src/playback/dlna.ts";
+import { PlaybackError } from "../../src/playback/errors.ts";
+import { normalizeMimeType, playsType } from "../../src/playback/renderer.ts";
+import { fetchDeviceDescription, parseDeviceDescription, parseSsdpNotify, parseSsdpResponse } from "../../src/playback/ssdp.ts";
+import { announcedLocations, forgetAnnouncements, PlaybackService, rememberAnnouncement } from "../../src/playback/service.ts";
+import { escapeXml, unescapeXml, xmlText } from "../../src/playback/xml.ts";
 import { startFakeDlna } from "../helpers/fakeDlna.ts";
 
 test("an SSDP answer gives its location; anything else is ignored", () => {

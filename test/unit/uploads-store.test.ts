@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { readTags } from "../../src/modules/tags.ts";
-import { UploadError, UploadStore, type UploadFileRequest, type UploadProgress } from "../../src/modules/uploads.ts";
+import { readTags } from "../../src/library/tags.ts";
+import { UploadError, UploadStore, type UploadFileRequest, type UploadProgress } from "../../src/uploads/store.ts";
 
 const scratch = mkdtempSync(path.join(os.tmpdir(), "mp3stream-uploads-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));

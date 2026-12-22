@@ -11,8 +11,8 @@ writeFileSync(path.join(root, "Opeth", "01 The Leper Affinity.flac"), "media");
 writeFileSync(path.join(root, "Opeth", "02 Bleak.flac"), "media");
 process.env.MUSICPATH = root;
 
-const { PlaybackService } = await import("../../src/modules/playback/service.ts");
-const { PlaybackError } = await import("../../src/modules/playback/errors.ts");
+const { PlaybackService } = await import("../../src/playback/service.ts");
+const { PlaybackError } = await import("../../src/playback/errors.ts");
 type Command = { requestId: string; type: string; from?: string; fromTargetId?: string; playlist?: { name?: string; trackIds: string[]; index: number }; mediaPath?: string; trackId?: string; positionMs?: number; autoplay?: boolean; next?: string[]; segment?: { startMs: number; endMs?: number } };
 
 after(() => rmSync(root, { recursive: true, force: true }));

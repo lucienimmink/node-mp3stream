@@ -1,6 +1,6 @@
 // What one target plays: the current track and the ones after it, what the
 // device reports once a second, and the log of what it played.
-import type { components } from "../../generated/openapi/schema.d.ts";
+import type { components } from "../generated/openapi/schema.d.ts";
 import { PlaybackError } from "./errors.ts";
 import { playsType, type HandoverPlaylist, type NextTrack, type Renderer, type Transport } from "./renderer.ts";
 

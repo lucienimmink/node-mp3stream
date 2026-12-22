@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { didlLite } from "../../src/modules/playback/dlna.ts";
-import { albumArtUrl } from "../../src/modules/playback/service.ts";
+import { didlLite } from "../../src/playback/dlna.ts";
+import { albumArtUrl } from "../../src/playback/service.ts";
 
 test("the album's art is found in the cache by its MusicBrainz ID, else its key", async (t) => {
   const cache = mkdtempSync(path.join(os.tmpdir(), "mp3stream-art-"));

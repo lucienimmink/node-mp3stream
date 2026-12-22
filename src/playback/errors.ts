@@ -1,4 +1,4 @@
-import type { components } from "../../generated/openapi/schema.d.ts";
+import type { components } from "../generated/openapi/schema.d.ts";
 
 export type PlaybackErrorCode = components["schemas"]["PlaybackErrorCode"];
 

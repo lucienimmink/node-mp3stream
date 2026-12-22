@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseEndpoint, startTelemetry, telemetryEnabled } from "../../src/modules/telemetry.ts";
+import { parseEndpoint, startTelemetry, telemetryEnabled } from "../../src/platform/telemetry.ts";
 
 test("the collector address may leave out http://", () => {
   assert.equal(parseEndpoint("192.168.1.10:4318")?.href, "http://192.168.1.10:4318/");

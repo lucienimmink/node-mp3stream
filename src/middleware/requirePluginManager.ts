@@ -1,5 +1,5 @@
 import type { Context, Next } from "hono";
-import { canManagePlugins } from "../modules/db.ts";
+import { canManagePlugins } from "../auth/users.ts";
 import { accountName } from "./bearerAuth.ts";
 
 /** Runs after bearerAuth. The right is read from the database, not from the JWT. */

@@ -1,6 +1,6 @@
 // What a session needs of a device, whatever protocol it speaks: DLNA now,
 // Cast next to it.
-import type { components } from "../../generated/openapi/schema.d.ts";
+import type { components } from "../generated/openapi/schema.d.ts";
 
 export type HandoverPlaylist = components["schemas"]["PlaybackHandoverPlaylist"];
 

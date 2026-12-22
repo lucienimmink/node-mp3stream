@@ -2,8 +2,8 @@ import { context, SpanKind, SpanStatusCode, trace, type Context as TraceContext,
 import type { Context, Next } from "hono";
 import { matchedRoutes } from "hono/route";
 import { accountName } from "./bearerAuth.ts";
-import { mediaTraceParent } from "../modules/mediaTokens.ts";
-import { contextFromHeader, telemetryEnabled, tracer } from "../modules/telemetry.ts";
+import { mediaTraceParent } from "../library/media.ts";
+import { contextFromHeader, telemetryEnabled, tracer } from "../platform/telemetry.ts";
 
 const heldSpanKey = "telemetryHeldSpan";
 const mediaPrefix = "/api/media/";

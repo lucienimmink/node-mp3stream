@@ -20,11 +20,11 @@ process.env.RENDERER_BASE_URL = "http://192.168.1.17:16882";
 
 const [{ app }, refreshTokens, jwt, playback, dlna, ssdp] = await Promise.all([
   import("../../src/app.ts"),
-  import("../../src/modules/refreshTokens.ts"),
-  import("../../src/modules/jwt.ts"),
-  import("../../src/modules/playback/service.ts"),
-  import("../../src/modules/playback/dlna.ts"),
-  import("../../src/modules/playback/ssdp.ts"),
+  import("../../src/auth/refreshTokens.ts"),
+  import("../../src/auth/jwt.ts"),
+  import("../../src/playback/service.ts"),
+  import("../../src/playback/dlna.ts"),
+  import("../../src/playback/ssdp.ts"),
 ]);
 
 const TARGET = "dlna:uuid:fake-renderer-1";

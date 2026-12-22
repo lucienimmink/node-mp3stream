@@ -17,10 +17,10 @@ process.env.MUSICPATH = musicRoot;
 
 const [{ app }, refreshTokens, jwt, playback, sse] = await Promise.all([
   import("../../src/app.ts"),
-  import("../../src/modules/refreshTokens.ts"),
-  import("../../src/modules/jwt.ts"),
-  import("../../src/modules/playback/service.ts"),
-  import("../../src/modules/sseClients.ts"),
+  import("../../src/auth/refreshTokens.ts"),
+  import("../../src/auth/jwt.ts"),
+  import("../../src/playback/service.ts"),
+  import("../../src/platform/events.ts"),
 ]);
 
 const CLIENT = "k1F3s9aQ";

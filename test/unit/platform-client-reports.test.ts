@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { redact, reportTooSoon } from "../../src/modules/clientReports.ts";
+import { redact, reportTooSoon } from "../../src/platform/clientReports.ts";
 
 test("redact takes out tokens, media addresses and query strings", () => {
   const cases: [string, string][] = [

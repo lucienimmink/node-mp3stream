@@ -1,6 +1,6 @@
 import dotenv from "dotenv";
 import prompts from "prompts";
-import { defaultUploadsRoot, UploadStore, type ReplacedEntry } from "../modules/uploads.ts";
+import { defaultUploadsRoot, UploadStore, type ReplacedEntry } from "../uploads/store.ts";
 
 dotenv.config({ quiet: true });
 

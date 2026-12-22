@@ -44,25 +44,63 @@ then
 ## Configuration
 
 Settings are read from `.env` in the project folder, or from the environment.
+In Docker, pass them with `--env-file` (see [Docker](#docker));
+[.env.docker.example](.env.docker.example) lists them all.
 
-| Setting             | Default                          | What it does                                    |
-| ------------------- | -------------------------------- | ----------------------------------------------- |
-| `PORT`              | `16882`                          | The port the server listens on                  |
-| `MUSICPATH`         |                                  | The folder with your music                      |
-| `MUSICDB`           | `./public/data`                  | Where the collection and scan state are kept    |
-| `JWT_SECRET`        | generated                        | Signing key shared between instances            |
-| `PYTHON_EXECUTABLE` | `python3` (`python` on Windows)  | The Python that runs the scanner                |
-| `USERS_DB`          | `public/data/secure/users.db`    | The accounts database                           |
-| `PLUGINS_DIR`       | `public/data/plugins`            | Where plugins are kept                          |
+**Server and collection**
 
-Settings for [remote playback](#remote-playback), [uploads](#uploads) and
-[telemetry](#logs-and-telemetry) are described in their own sections.
+| Setting             | Default                         | What it does                                                                          |
+| ------------------- | ------------------------------- | ------------------------------------------------------------------------------------- |
+| `PORT`              | `16882`                         | The port the server listens on                                                        |
+| `MUSICPATH`         |                                 | The folder with your music. Required to scan, stream and upload                       |
+| `MUSICDB`           | `./public/data`                 | Where the collection and scan state are kept. Set it explicitly: scanning requires it |
+| `PYTHON_EXECUTABLE` | `python3` (`python` on Windows) | The Python that runs the scanner and writes tags                                      |
+
+**Accounts and sign-in**
+
+| Setting            | Default                               | What it does                                                         |
+| ------------------ | ------------------------------------- | -------------------------------------------------------------------- |
+| `JWT_SECRET`       | generated in `public/data/secure`     | The key access tokens are signed with; at least 32 characters. Set it when several instances must accept each other's tokens |
+| `USERS_DB`         | `public/data/secure/users.db`         | The accounts database                                                |
+| `REFRESH_TOKEN_DB` | `public/data/secure/refresh-tokens.db`| The refresh tokens database                                          |
+
+**Plugins and uploads**
+
+| Setting                | Default                      | What it does                                              |
+| ---------------------- | ---------------------------- | --------------------------------------------------------- |
+| `PLUGINS_DIR`          | `public/data/plugins`        | Where [plugins](#plugins) are kept                        |
+| `UPLOADS_DIR`          | `public/data/secure/uploads` | Staging, replaced files and hashes for [uploads](#uploads) |
+| `UPLOAD_MAX_FILE_SIZE` | `2147483648` (2 GiB)         | The largest file an upload takes, in bytes                |
+
+**[Remote playback](#remote-playback)**
+
+| Setting             | Default                               | What it does                                                        |
+| ------------------- | ------------------------------------- | ------------------------------------------------------------------- |
+| `REMOTE_PLAYBACK`   | `true`                                | `false` turns playing on DLNA and Cast devices off                  |
+| `RENDERER_BASE_URL` | the server's own LAN address and port | The address devices fetch music from, such as `http://192.168.1.17:16882` |
+| `CAST_APP_ID`       | Google's Default Media Receiver       | The Cast receiver app devices play in                               |
+| `CAST_DEBUG`        | `false`                               | `true` shows the JSMusicDB receiver's debug overlay on the TV       |
+
+**[Logs and telemetry](#logs-and-telemetry)**
+
+| Setting                       | Default          | What it does                                                         |
+| ----------------------------- | ---------------- | -------------------------------------------------------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | off              | The OpenTelemetry collector (OTLP over HTTP). Telemetry is on only when this is set |
+| `OTEL_EXPORTER_OTLP_HEADERS`  |                  | Headers for a collector that needs a login, such as `Authorization=Bearer …` |
+| `OTEL_SERVICE_NAME`           | `node-mp3stream` | The service name traces and logs are sent under                      |
+
+Relative paths are taken from the folder the server runs in.
 
 ## Run
 
 `pnpm start` (or `pnpm dev` to restart when a file changes)
 
 The JWT signing key is generated and persisted in `public/data/secure/jwt-secret`.
+The key pair JSMusicDB encrypts the sign-in with is generated in
+`public/data/secure/public-key.json` and `private-key.json`. Earlier versions
+kept it in the working folder as `.public-key.json` and `.private-key.json`.
+The server moves it on start, so apps that already have the public key can
+still sign in, and in Docker it now survives replacing the container.
 Set `JWT_SECRET` (at least 32 characters) when multiple instances need to share tokens.
 Tokens expire after 24 hours; tokens issued before this upgrade require users to sign in again.
 Cross-origin requests are allowed from all origins; no `CORS_ORIGINS`
@@ -402,10 +440,7 @@ pnpm uploads clean --yes                    # does not ask
 
 In Docker: `docker exec -it <container> pnpm uploads clean`.
 
-| Setting                | Default                          | What it does                        |
-| ---------------------- | -------------------------------- | ----------------------------------- |
-| `UPLOADS_DIR`          | `public/data/secure/uploads`     | Staging, replaced files and hashes  |
-| `UPLOAD_MAX_FILE_SIZE` | `2147483648` (2 GiB)             | The largest file the server takes   |
+`UPLOADS_DIR` and `UPLOAD_MAX_FILE_SIZE` are described under [Configuration](#configuration).
 
 Uploads take MP3, FLAC, M4A and Ogg Vorbis files, the types the scanner reads,
 with their cue sheets and cover art. A cue sheet's album is scanned as one

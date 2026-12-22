@@ -1,6 +1,8 @@
 import type { Context, Next } from "hono";
-import { AuthenticationRequiredError } from "../domain/errors.ts";
-import { readJwtName } from "../modules/jwt.ts";
+import { readJwtName } from "../auth/jwt.ts";
+
+/** No valid Bearer token: the error handler answers 401. */
+export class AuthenticationRequiredError extends Error {}
 
 /** Context key under which bearerAuth stores the signed-in account's name. */
 export const accountNameKey = "accountName";
