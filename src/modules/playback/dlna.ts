@@ -47,6 +47,7 @@ export function didlLite(media: RendererMedia): string {
     `<dc:title>${escapeXml(media.title)}</dc:title>` +
     (media.artist ? `<upnp:artist>${escapeXml(media.artist)}</upnp:artist><dc:creator>${escapeXml(media.artist)}</dc:creator>` : "") +
     (media.album ? `<upnp:album>${escapeXml(media.album)}</upnp:album>` : "") +
+    (media.artUrl ? `<upnp:albumArtURI>${escapeXml(media.artUrl)}</upnp:albumArtURI>` : "") +
     "<upnp:class>object.item.audioItem.musicTrack</upnp:class>" +
     `<res protocolInfo="http-get:*:${escapeXml(media.mimeType)}:*"${duration}>${escapeXml(media.url)}</res>` +
     "</item></DIDL-Lite>"

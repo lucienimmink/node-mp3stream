@@ -184,6 +184,7 @@ test("a session plays on a Cast device to the end, and the next track after", as
     revokeMedia: () => {},
     mediaUrl: (token) => `http://192.168.1.17:16882/api/media/${token}`,
     mimeTypeOf: () => "audio/flac",
+    artUrl: async (metadata) => (metadata.albumKey ? `http://192.168.1.17:16882/data/cache/${metadata.albumKey}.jpg` : undefined),
     pollMs: 25,
   });
   t.after(() => {
@@ -193,7 +194,7 @@ test("a session plays on a Cast device to the end, and the next track after", as
   });
   const item = (id: string): QueueItem => ({
     source: { type: "library", path: `/Opeth/Blackwater Park/${id}.flac` },
-    metadata: { id, title: id, durationMs: 400 },
+    metadata: { id, title: id, durationMs: 400, albumKey: "3f9a1c0d7e2b4a65" },
   });
   const waitFor = async (check: () => boolean) => {
     const until = Date.now() + 5000;
@@ -208,4 +209,28 @@ test("a session plays on a Cast device to the end, and the next track after", as
   assert.equal(fake.state.contentId, "http://192.168.1.17:16882/api/media/token-2");
   await waitFor(() => events.some((e) => e.event === "playback.ended" && e.data.trackId === "b"));
   assert.deepEqual(session.log().map((entry) => entry.trackId), ["a", "b"]);
+  // both tracks, also the one the server started by itself, showed the art
+  const images = fake.received
+    .filter((message) => message.type === "LOAD")
+    .map((message) => (message.payload.media as { metadata: { images?: { url: string }[] } }).metadata.images?.[0]?.url);
+  assert.deepEqual(images, [
+    "http://192.168.1.17:16882/data/cache/3f9a1c0d7e2b4a65.jpg",
+    "http://192.168.1.17:16882/data/cache/3f9a1c0d7e2b4a65.jpg",
+  ]);
+});
+
+test("the album's art goes with the track, so the TV shows it", async (t) => {
+  const { fake, renderer } = await setup();
+  t.after(() => {
+    renderer.dispose();
+    return fake.close();
+  });
+  await renderer.load({ ...media(), artUrl: "http://192.168.1.17:16882/data/cache/abc.jpg" });
+  const load = fake.received.find((message) => message.type === "LOAD");
+  const metadata = (load?.payload.media as { metadata: Record<string, unknown> }).metadata;
+  assert.deepEqual(metadata.images, [{ url: "http://192.168.1.17:16882/data/cache/abc.jpg" }]);
+  // without art, no images at all
+  await renderer.load(media("Bleak"));
+  const second = fake.received.filter((message) => message.type === "LOAD").at(-1);
+  assert.equal((second?.payload.media as { metadata: Record<string, unknown> }).metadata.images, undefined);
 });

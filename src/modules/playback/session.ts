@@ -28,6 +28,8 @@ export interface SessionOptions {
   revokeMedia: (token: string) => void;
   mediaUrl: (token: string) => string;
   mimeTypeOf: (path: string) => string;
+  /** The URL of the album's art for the device; undefined when there is none. */
+  artUrl?: (metadata: QueueItem["metadata"]) => Promise<string | undefined>;
   pollMs?: number;
   now?: () => number;
 }
@@ -179,6 +181,8 @@ export class PlaybackSession {
     if (durationMs !== undefined) current.durationMs = durationMs;
     this.#current = current;
     const renderer = this.#renderer;
+    // the art is a nicety: without it the track plays all the same
+    const artUrl = await this.#options.artUrl?.(item.metadata).catch(() => undefined);
     await renderer.load({
       url: this.#options.mediaUrl(media.token),
       mimeType: item.metadata.mimeType ?? this.#options.mimeTypeOf(item.source.path),
@@ -186,6 +190,7 @@ export class PlaybackSession {
       ...(item.metadata.artist !== undefined && { artist: item.metadata.artist }),
       ...(item.metadata.album !== undefined && { album: item.metadata.album }),
       ...(item.metadata.durationMs !== undefined && { durationMs: item.metadata.durationMs }),
+      ...(artUrl !== undefined && { artUrl }),
     });
     const offset = startMs + positionMs;
     if (autoplay) {

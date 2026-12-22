@@ -309,6 +309,8 @@ export class CastRenderer implements Renderer {
           title: media.title,
           ...(media.artist !== undefined && { artist: media.artist }),
           ...(media.album !== undefined && { albumName: media.album }),
+          // the receiver shows the first one large, behind the track's names
+          ...(media.artUrl !== undefined && { images: [{ url: media.artUrl }] }),
         },
         ...(media.durationMs !== undefined && { duration: media.durationMs / 1000 }),
       },

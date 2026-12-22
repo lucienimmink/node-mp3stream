@@ -12,6 +12,8 @@ export interface RendererMedia {
   artist?: string;
   album?: string;
   durationMs?: number;
+  /** The album's art, at an address the device can fetch without signing in. */
+  artUrl?: string;
 }
 
 export interface RendererStatus {

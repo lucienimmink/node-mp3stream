@@ -2,6 +2,7 @@
 // each with its session. A target is a device in the house, not an account's.
 import type { components } from "../../generated/openapi/schema.d.ts";
 import createLogger from "../logger.ts";
+import { findCachedArtwork } from "../artwork.ts";
 import { createMediaResource, mimeTypeOf, rendererBaseUrl, revokeMediaToken } from "../mediaTokens.ts";
 import { publishSse } from "../sseClients.ts";
 import { CastRenderer } from "./cast.ts";
@@ -161,12 +162,29 @@ export class PlaybackService {
       revokeMedia: revokeMediaToken,
       mediaUrl: (token) => `${rendererBaseUrl()}/api/media/${token}`,
       mimeTypeOf,
+      artUrl: (metadata) => albumArtUrl(metadata),
       ...(this.#options.pollMs !== undefined && { pollMs: this.#options.pollMs }),
     });
     this.#entries.set(device.id, entry);
     logger.info(`Found playback target ${device.name} (${device.id})`);
     this.#publish("playback.target-added", { target: structuredClone(target) }, device.id);
   }
+}
+
+/**
+ * The album's art in the artwork cache, at the address devices use: the
+ * cache is served without signing in. By its MusicBrainz ID, else its key.
+ */
+export async function albumArtUrl(
+  metadata: { albumMbid?: string; albumKey?: string },
+  cacheDirectory?: string,
+): Promise<string | undefined> {
+  for (const id of [metadata.albumMbid, metadata.albumKey]) {
+    if (!id) continue;
+    const name = await findCachedArtwork(id, undefined, cacheDirectory);
+    if (name) return `${rendererBaseUrl()}/data/cache/${encodeURIComponent(name)}`;
+  }
+  return undefined;
 }
 
 /** The DLNA renderers on the network, by SSDP. */

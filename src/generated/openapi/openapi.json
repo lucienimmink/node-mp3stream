@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "8.0.0",
+    "version": "8.1.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -2861,6 +2861,16 @@
           },
           "album": {
             "type": "string"
+          },
+          "albumMbid": {
+            "type": "string",
+            "description": "The album's MusicBrainz release ID, when the collection has it. With `albumKey`, the server finds the album's art in its artwork cache and gives the device its URL: Cast shows it with the track, DLNA gets it as `upnp:albumArtURI`. New in 8.1.0.\n",
+            "example": "8f2b7a4e-1c3d-4e5f-9a0b-1c2d3e4f5a6b"
+          },
+          "albumKey": {
+            "type": "string",
+            "description": "The album's key in the collection file, for its art when the album has no MusicBrainz ID. New in 8.1.0.\n",
+            "example": "3f9a1c0d7e2b4a65"
           },
           "durationMs": {
             "type": "integer",
