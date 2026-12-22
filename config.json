@@ -1,9 +1,0 @@
-{
-  "port": "16882",
-  "musicpath": "",
-  "musicdb": "./public/data/",
-  "useJSMusicDB": false,
-  "useSSL": false,
-  "sslCert": "",
-  "sslKey": ""
-}
