@@ -97,6 +97,11 @@ The network has to let the devices in:
 - **Firewall:** devices connect to the server's port. If the machine running
   node-mp3stream has a firewall that drops incoming connections, allow them,
   for example with ufw: `sudo ufw allow from 192.168.1.0/24 to any port 16882 proto tcp`.
+- **Synology:** DSM has no ufw. If its firewall is on, add a rule under
+  Control Panel → Security → Firewall → Edit Rules → Create: custom
+  destination port TCP `16882`, source IP subnet `192.168.1.0` /
+  `255.255.255.0`, action Allow. Move the rule above any rule that denies
+  everything, because DSM checks rules from top to bottom.
 - **Docker:** finding devices uses multicast, which doesn't cross Docker's
   default bridge network. Run the container with `--network host` (in place
   of `-p 16882:16882`), and set `RENDERER_BASE_URL` to the host's address.
