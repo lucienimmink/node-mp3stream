@@ -17,7 +17,8 @@ COPY . ./
 
 RUN pnpm install --frozen-lockfile
 
-COPY .env.docker ./.env
+# the settings come from the container, never from the image:
+# docker run --env-file .env.docker
 
 EXPOSE 16882
 

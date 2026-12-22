@@ -139,8 +139,12 @@ Included is a dockerfile to create and run a containerized version of node-mp3st
 Create the settings for the container, and change them where needed:
 `cp .env.docker.example .env.docker`
 
-The build copies `.env.docker` into the image. Do not put secrets in it if you
-publish the image; pass those with `-e` when you run the container.
+The settings stay out of the image: the container gets them when it starts,
+with `--env-file .env.docker` (as `pnpm run docker:run` does). On a NAS or
+with Docker Compose, give the container the same file as its environment
+(`env_file:` in Compose). The image can then be published without the
+settings, such as tokens for OpenTelemetry. Earlier images had `.env.docker`
+inside them.
 
 Build the container by issuing the command
 `pnpm run docker:build`
