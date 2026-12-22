@@ -6,9 +6,9 @@ import yauzl from "yauzl";
 import * as Ajv2020Module from "ajv/dist/2020.js";
 import * as addFormatsModule from "ajv-formats";
 import type { components } from "../generated/openapi/schema.d.ts";
-import createLogger from "./logger.ts";
-import { forLog, isInside, realpathOrNull, resolveRequestPath } from "./requestPath.ts";
-import { publishSse } from "./sseClients.ts";
+import createLogger from "../platform/logger.ts";
+import { forLog, isInside, realpathOrNull, resolveRequestPath } from "../platform/requestPath.ts";
+import { publishSse } from "../platform/events.ts";
 
 /**
  * Plugin storage. node-mp3stream never runs plugin code: it checks the zip, keeps the files

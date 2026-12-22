@@ -9,7 +9,7 @@ import {
   PluginInvalidError,
   PluginStore,
   type PluginsChange,
-} from "../../src/modules/plugins.ts";
+} from "../../src/plugins/store.ts";
 import { buildZip, manifest, validPluginZip } from "../helpers/zip.ts";
 
 async function problemsOf(zip: Buffer): Promise<string[]> {

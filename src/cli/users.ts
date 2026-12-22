@@ -1,5 +1,5 @@
 import prompts from "prompts";
-import { addUser, listUsers, setCanManagePlugins, setCanUpload, UserExistsError, UserNotFoundError } from "../modules/db.ts";
+import { addUser, listUsers, setCanManagePlugins, setCanUpload, UserExistsError, UserNotFoundError } from "../auth/users.ts";
 
 const usage = `Usage:
   pnpm users add <name>              add an account; asks for the password and the plugin right

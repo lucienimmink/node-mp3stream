@@ -12,14 +12,12 @@ data
 .env.*
 .gitignore
 .private-key.json
-.project
 .public-key.json
 *.log
 Dockerfile
 LICENCE
 README.md
 scanner.logs
-sqlite3.exe
 users.db
 progress.txt
 node-music.json

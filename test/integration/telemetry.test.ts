@@ -90,10 +90,10 @@ before(async () => {
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   process.env.JWT_SECRET = jwtSecret;
-  const { generateJwt } = await import("../../src/modules/jwt.ts");
+  const { generateJwt } = await import("../../src/auth/jwt.ts");
   authorization = `Bearer ${await generateJwt({ name: "telemetry-user" })}`;
 
-  server = spawn(process.execPath, [fileURLToPath(new URL("../../src/app.ts", import.meta.url))], {
+  server = spawn(process.execPath, [fileURLToPath(new URL("../../src/server.ts", import.meta.url))], {
     env: {
       ...process.env,
       PORT: String(port),

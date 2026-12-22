@@ -1,11 +1,11 @@
 // The playback targets: the devices on the network, found by discovery every
 // few minutes, and the JSMusicDB windows that let themselves be played on.
 // Each has its session. A device is the house's; a window is its account's.
-import type { components } from "../../generated/openapi/schema.d.ts";
-import createLogger from "../logger.ts";
-import { findCachedArtwork } from "../artwork.ts";
-import { createMediaResource, mimeTypeOf, rendererBaseUrl, revokeMediaToken } from "../mediaTokens.ts";
-import { hasClientStream, publishSse, sendToClient } from "../sseClients.ts";
+import type { components } from "../generated/openapi/schema.d.ts";
+import createLogger from "../platform/logger.ts";
+import { findCachedArtwork } from "../library/artwork.ts";
+import { createMediaResource, mimeTypeOf, rendererBaseUrl, revokeMediaToken } from "../library/media.ts";
+import { hasClientStream, publishSse, sendToClient } from "../platform/events.ts";
 import { CastRenderer } from "./cast.ts";
 import { ClientRenderer, type ClientReport } from "./client.ts";
 import { DlnaRenderer } from "./dlna.ts";

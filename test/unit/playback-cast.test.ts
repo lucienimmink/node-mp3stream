@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
-import { CastRenderer } from "../../src/modules/playback/cast.ts";
-import { decodeMessage, encodeMessage, MessageReader, NAMESPACE } from "../../src/modules/playback/castv2.ts";
-import { PlaybackError } from "../../src/modules/playback/errors.ts";
-import { CAST_SERVICE, encodeQuery, parseCastAnswer } from "../../src/modules/playback/mdns.ts";
-import { PlaybackSession, type QueueItem } from "../../src/modules/playback/session.ts";
+import { CastRenderer } from "../../src/playback/cast.ts";
+import { decodeMessage, encodeMessage, MessageReader, NAMESPACE } from "../../src/playback/castv2.ts";
+import { PlaybackError } from "../../src/playback/errors.ts";
+import { CAST_SERVICE, encodeQuery, parseCastAnswer } from "../../src/playback/mdns.ts";
+import { PlaybackSession, type QueueItem } from "../../src/playback/session.ts";
 import { startFakeCast, type FakeCastOptions } from "../helpers/fakeCast.ts";
 
 const media = (title = "The Leper Affinity") => ({

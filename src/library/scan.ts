@@ -2,8 +2,8 @@ import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import createLogger from "./logger.ts";
-import { publishSse } from "./sseClients.ts";
+import createLogger from "../platform/logger.ts";
+import { publishSse } from "../platform/events.ts";
 
 type ScanStatus = "ready" | "scanning" | "looking-up" | "error";
 export interface LibraryScanProgress {

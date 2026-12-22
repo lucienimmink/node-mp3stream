@@ -10,7 +10,7 @@ import {
   startLibraryScan,
   startMusicBrainzLookup,
   type ScanRuntime,
-} from "../../src/modules/libraryScan.ts";
+} from "../../src/library/scan.ts";
 
 test("library scan starts the scanner and updates progress", async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-scan-"));

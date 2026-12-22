@@ -15,12 +15,12 @@ process.env.PLUGINS_DIR = path.join(refreshStoreDirectory, "plugins");
 process.env.UPLOADS_DIR = path.join(refreshStoreDirectory, "uploads");
 const [{ app }, refreshTokens, jwt, libraryScan, users] = await Promise.all([
   import("../../src/app.ts"),
-  import("../../src/modules/refreshTokens.ts"),
-  import("../../src/modules/jwt.ts"),
-  import("../../src/modules/libraryScan.ts"),
-  import("../../src/modules/db.ts"),
+  import("../../src/auth/refreshTokens.ts"),
+  import("../../src/auth/jwt.ts"),
+  import("../../src/library/scan.ts"),
+  import("../../src/auth/users.ts"),
 ]);
-const { publishSse } = await import("../../src/modules/sseClients.ts");
+const { publishSse } = await import("../../src/platform/events.ts");
 const { validPluginZip } = await import("../helpers/zip.ts");
 
 async function readSseEvent(

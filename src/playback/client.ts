@@ -1,6 +1,6 @@
 // Another JSMusicDB window as a renderer: its commands go to that window over
 // its event stream, and the window answers and reports its state over HTTP.
-import type { components } from "../../generated/openapi/schema.d.ts";
+import type { components } from "../generated/openapi/schema.d.ts";
 import { PlaybackError } from "./errors.ts";
 import type { Capabilities, HandoverPlaylist, Renderer, RendererMedia, RendererStatus, RendererVolume } from "./renderer.ts";
 

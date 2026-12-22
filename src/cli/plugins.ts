@@ -6,7 +6,7 @@ import {
   PluginInvalidError,
   PluginNotFoundError,
   PluginStore,
-} from "../modules/plugins.ts";
+} from "../plugins/store.ts";
 
 const usage = `Usage:
   pnpm plugins list

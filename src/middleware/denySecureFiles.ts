@@ -1,8 +1,8 @@
 import path from "node:path";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context, Next } from "hono";
-import createLogger from "../modules/logger.ts";
-import { forLog, isInside, realpathOrNull, resolveRequestPath } from "../modules/requestPath.ts";
+import createLogger from "../platform/logger.ts";
+import { forLog, isInside, realpathOrNull, resolveRequestPath } from "../platform/requestPath.ts";
 
 /**
  * Files under public/data/secure (JWT secret, user database, ...) must stay inside the
