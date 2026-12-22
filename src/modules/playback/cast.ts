@@ -1,6 +1,8 @@
 // A Google Cast device (Chromecast, Google TV, Android TV, a Cast speaker)
-// as a renderer: Google's Default Media Receiver plays the media URL, over
-// plain HTTP from this server (tested on a Google TV Streamer).
+// as a renderer: a receiver app plays the media URL, over plain HTTP from
+// this server (tested on a Google TV Streamer). The app is Google's Default
+// Media Receiver, or the one CAST_APP_ID names, such as the JSMusicDB
+// receiver; when that one can't start, the Default Media Receiver plays.
 import tls from "node:tls";
 import type { Duplex } from "node:stream";
 import { PlaybackError } from "./errors.ts";
@@ -11,12 +13,14 @@ import {
   NAMESPACE,
   type CastMessage,
 } from "./castv2.ts";
-import type { Capabilities, Renderer, RendererMedia, RendererStatus, RendererVolume, Transport } from "./renderer.ts";
+import type { Capabilities, NextTrack, Renderer, RendererMedia, RendererStatus, RendererVolume, Transport } from "./renderer.ts";
 
 const COMMAND_TIMEOUT_MS = 5000;
 /** Starting the receiver app can take a while on a TV that was asleep. */
 const LAUNCH_TIMEOUT_MS = 20000;
 const HEARTBEAT_MS = 5000;
+/** After the chosen app failed to start, how long the Default Media Receiver plays instead. */
+const FALLBACK_MS = 15 * 60_000;
 const SENDER = "sender-0";
 const RECEIVER = "receiver-0";
 
@@ -39,6 +43,10 @@ export interface CastAddress {
 }
 
 export interface CastRendererOptions {
+  /** The receiver app to launch; the Default Media Receiver by default. */
+  appId?: string;
+  /** Shows the JSMusicDB receiver's debug overlay: load errors, a level meter. */
+  debug?: boolean;
   connect?: Connect;
   timeoutMs?: number;
   launchTimeoutMs?: number;
@@ -169,7 +177,15 @@ class CastConnection {
   }
 }
 
+/** The app with that ID, when the receiver's status has it running. */
+function running(status: Payload, appId: string): CastApp | undefined {
+  const apps = Array.isArray(status.applications) ? status.applications : [];
+  const app = apps.find((candidate): candidate is Payload => isRecord(candidate) && candidate.appId === appId);
+  return app && typeof app.transportId === "string" && typeof app.sessionId === "string" ? { appId, transportId: app.transportId, sessionId: app.sessionId } : undefined;
+}
+
 interface CastApp {
+  appId: string;
   transportId: string;
   sessionId: string;
 }
@@ -205,10 +221,14 @@ export class CastRenderer implements Renderer {
   #app: CastApp | undefined;
   #mediaSessionId: number | undefined;
   #durationMs: number | undefined;
+  /** When the chosen app last failed to start. */
+  #failedAt: number | undefined;
 
   constructor(address: CastAddress, options: CastRendererOptions = {}) {
     this.#address = address;
     this.#options = {
+      appId: options.appId ?? DEFAULT_MEDIA_RECEIVER,
+      debug: options.debug ?? false,
       connect: options.connect ?? connectTls,
       timeoutMs: options.timeoutMs ?? COMMAND_TIMEOUT_MS,
       launchTimeoutMs: options.launchTimeoutMs ?? LAUNCH_TIMEOUT_MS,
@@ -264,29 +284,52 @@ export class CastRenderer implements Renderer {
     return isRecord(reply.data?.status) ? reply.data.status : {};
   }
 
-  /** The Default Media Receiver, started when it does not run. */
+  /** The receiver app, started when it does not run. */
   async #ensureApp(): Promise<CastApp> {
-    const running = (status: Payload): CastApp | undefined => {
-      const apps = Array.isArray(status.applications) ? status.applications : [];
-      const app = apps.find((candidate): candidate is Payload => isRecord(candidate) && candidate.appId === DEFAULT_MEDIA_RECEIVER);
-      return app && typeof app.transportId === "string" && typeof app.sessionId === "string" ? { transportId: app.transportId, sessionId: app.sessionId } : undefined;
-    };
-    let app = running(await this.#receiverStatus());
-    if (!app) {
-      const launched = await this.#connection.request(RECEIVER, NAMESPACE.receiver, { type: "LAUNCH", appId: DEFAULT_MEDIA_RECEIVER }, {
-        timeoutMs: this.#options.launchTimeoutMs,
-        match: (message) => message.data?.type === "RECEIVER_STATUS" && isRecord(message.data.status) && !!running(message.data.status),
-      });
-      if (launched.data?.type === "LAUNCH_ERROR") throw new PlaybackError("CAST_ERROR", `The Cast device could not start its media player (${String(launched.data.reason ?? "LAUNCH_ERROR")})`);
-      app = isRecord(launched.data?.status) ? running(launched.data.status) : undefined;
-      if (!app) throw new PlaybackError("CAST_ERROR", "The Cast device did not start its media player");
+    const chosen = this.#options.appId;
+    const fallingBack = chosen !== DEFAULT_MEDIA_RECEIVER && this.#failedAt !== undefined && Date.now() - this.#failedAt < FALLBACK_MS;
+    const preferred = fallingBack ? DEFAULT_MEDIA_RECEIVER : chosen;
+    const status = await this.#receiverStatus();
+    let app = running(status, preferred);
+    if (!app && preferred !== DEFAULT_MEDIA_RECEIVER) {
+      try {
+        app = await this.#launch(chosen);
+        this.#failedAt = undefined;
+      } catch {
+        // not registered for this device, or not published: the music plays all the same
+        this.#failedAt = Date.now();
+      }
     }
+    app ??= running(status, DEFAULT_MEDIA_RECEIVER) ?? await this.#launch(DEFAULT_MEDIA_RECEIVER);
     if (app.transportId !== this.#app?.transportId) {
       this.#mediaSessionId = undefined;
       await this.#connection.send(app.transportId, NAMESPACE.connection, { type: "CONNECT" });
+      if (this.#options.debug && app.appId !== DEFAULT_MEDIA_RECEIVER) await this.#connection.send(app.transportId, NAMESPACE.jsmusicdb, { type: "debug" });
     }
     this.#app = app;
     return app;
+  }
+
+  async #launch(appId: string): Promise<CastApp> {
+    const launched = await this.#connection.request(RECEIVER, NAMESPACE.receiver, { type: "LAUNCH", appId }, {
+      timeoutMs: this.#options.launchTimeoutMs,
+      match: (message) => message.data?.type === "RECEIVER_STATUS" && isRecord(message.data.status) && !!running(message.data.status, appId),
+    });
+    if (launched.data?.type === "LAUNCH_ERROR") throw new PlaybackError("CAST_ERROR", `The Cast device could not start its media player (${String(launched.data.reason ?? "LAUNCH_ERROR")})`);
+    const app = isRecord(launched.data?.status) ? running(launched.data.status, appId) : undefined;
+    if (!app) throw new PlaybackError("CAST_ERROR", "The Cast device did not start its media player");
+    return app;
+  }
+
+  /** Whether the JSMusicDB receiver (or another of our own) plays, not Google's. */
+  get #ours(): boolean {
+    return this.#app !== undefined && this.#app.appId !== DEFAULT_MEDIA_RECEIVER;
+  }
+
+  async setNext(next: NextTrack | undefined): Promise<void> {
+    const app = this.#app;
+    if (!app || !this.#ours) return;
+    await this.#connection.send(app.transportId, NAMESPACE.jsmusicdb, { type: "next", ...(next && { next }) });
   }
 
   async load(media: RendererMedia): Promise<void> {
@@ -313,6 +356,13 @@ export class CastRenderer implements Renderer {
           ...(media.artUrl !== undefined && { images: [{ url: media.artUrl }] }),
         },
         ...(media.durationMs !== undefined && { duration: media.durationMs / 1000 }),
+        // for the JSMusicDB receiver's screen; the Default Media Receiver ignores it
+        ...((media.segment !== undefined || media.next !== undefined) && {
+          customData: {
+            ...(media.segment !== undefined && { segment: media.segment }),
+            ...(media.next !== undefined && { next: media.next }),
+          },
+        }),
       },
     }, { timeoutMs: this.#options.launchTimeoutMs });
     const entry = this.#entries(reply)[0];

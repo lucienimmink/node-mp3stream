@@ -14,6 +14,16 @@ export interface RendererMedia {
   durationMs?: number;
   /** The album's art, at an address the device can fetch without signing in. */
   artUrl?: string;
+  /** For a track in a cue sheet: where it is in the file, for the device's screen. */
+  segment?: { startMs: number; endMs?: number | undefined };
+  /** The track after it, for the device's screen. */
+  next?: NextTrack | undefined;
+}
+
+/** The upcoming track, as a device with a screen shows it. */
+export interface NextTrack {
+  title: string;
+  artist?: string;
 }
 
 export interface RendererStatus {
@@ -43,6 +53,8 @@ export interface Renderer {
   setMute(muted: boolean): Promise<void>;
   status(): Promise<RendererStatus>;
   volume(): Promise<RendererVolume>;
+  /** The upcoming track changed: for a device that shows it. */
+  setNext?(next: NextTrack | undefined): Promise<void>;
 }
 
 /** The same type under the names devices use for it. */

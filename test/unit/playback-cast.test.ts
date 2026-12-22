@@ -234,3 +234,88 @@ test("the album's art goes with the track, so the TV shows it", async (t) => {
   const second = fake.received.filter((message) => message.type === "LOAD").at(-1);
   assert.equal((second?.payload.media as { metadata: Record<string, unknown> }).metadata.images, undefined);
 });
+
+test("the chosen receiver app plays, and gets the next track and the cue sheet's times", async (t) => {
+  const fake = await startFakeCast({ apps: ["5E0F9A2B"] });
+  const renderer = new CastRenderer(
+    { host: "127.0.0.1", port: fake.port },
+    { appId: "5E0F9A2B", debug: true, connect: (host, port) => net.connect({ host, port }), timeoutMs: 1000, launchTimeoutMs: 1000 },
+  );
+  t.after(() => {
+    renderer.dispose();
+    return fake.close();
+  });
+  await renderer.load({ ...media(), segment: { startMs: 120_000, endMs: 300_000 }, next: { title: "Bleak", artist: "Opeth" } });
+  assert.equal(fake.state.app?.appId, "5E0F9A2B");
+  const load = fake.received.find((message) => message.type === "LOAD");
+  assert.deepEqual((load?.payload.media as { customData?: unknown }).customData, {
+    segment: { startMs: 120_000, endMs: 300_000 },
+    next: { title: "Bleak", artist: "Opeth" },
+  });
+  await renderer.setNext({ title: "Harvest" });
+  await renderer.setNext(undefined);
+  const own = () => fake.received.filter((message) => message.namespace === NAMESPACE.jsmusicdb).map((message) => message.payload);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(own(), [{ type: "debug" }, { type: "next", next: { title: "Harvest" } }, { type: "next" }]);
+});
+
+test("a receiver app the device can't start falls back to the Default Media Receiver", async (t) => {
+  const { fake } = await setup();
+  const renderer = new CastRenderer(
+    { host: "127.0.0.1", port: fake.port },
+    { appId: "5E0F9A2B", connect: (host, port) => net.connect({ host, port }), timeoutMs: 1000, launchTimeoutMs: 1000 },
+  );
+  t.after(() => {
+    renderer.dispose();
+    return fake.close();
+  });
+  await renderer.load(media());
+  assert.equal(fake.state.app?.appId, "CC1AD845");
+  assert.equal(fake.state.contentId, media().url);
+  // not tried again on each track, and nothing of ours goes to Google's app
+  await renderer.load(media("Bleak"));
+  await renderer.setNext({ title: "Harvest" });
+  const launches = fake.received.filter((message) => message.type === "LAUNCH").map((message) => message.payload.appId);
+  assert.deepEqual(launches, ["5E0F9A2B", "CC1AD845"]);
+  assert.equal(fake.received.some((message) => message.namespace === NAMESPACE.jsmusicdb), false);
+});
+
+test("a session tells the device the next track, also when the list changes", async (t) => {
+  const loads: { title: string; next?: unknown; segment?: unknown }[] = [];
+  const nexts: unknown[] = [];
+  const renderer = {
+    capabilities: { play: true, pause: true, stop: true, seek: true, volume: false, mute: false },
+    formats: async () => undefined,
+    load: async (loaded: { title: string; next?: unknown; segment?: unknown }) => void loads.push(loaded),
+    play: async () => {},
+    pause: async () => {},
+    stop: async () => {},
+    seek: async () => {},
+    setVolume: async () => {},
+    setMute: async () => {},
+    status: async () => ({ transport: "playing" as const, positionMs: 0 }),
+    volume: async () => ({ volume: 1, muted: false }),
+    setNext: async (next: unknown) => void nexts.push(next),
+  };
+  const session = new PlaybackSession({
+    targetId: "cast:ab12cd34",
+    renderer: () => renderer,
+    formats: () => undefined,
+    publish: () => {},
+    createMedia: async () => ({ id: "m1", token: "token-1" }),
+    revokeMedia: () => {},
+    mediaUrl: (token) => `http://192.168.1.17:16882/api/media/${token}`,
+    mimeTypeOf: () => "audio/flac",
+    pollMs: 60_000,
+  });
+  t.after(() => session.dispose());
+  const item = (id: string, artist?: string): QueueItem => ({
+    source: { type: "library", path: "/Opeth/Blackwater Park.flac", segment: { startMs: 1000, endMs: 5000 } },
+    metadata: { id, title: id, ...(artist && { artist }) },
+  });
+  await session.load({ ...item("a"), next: [item("b", "Opeth")] });
+  assert.deepEqual(loads[0], { ...loads[0], segment: { startMs: 1000, endMs: 5000 }, next: { title: "b", artist: "Opeth" } });
+  session.setNext([item("c")]);
+  session.setNext([]);
+  assert.deepEqual(nexts, [{ title: "c" }, undefined]);
+});

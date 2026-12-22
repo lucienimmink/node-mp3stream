@@ -2,7 +2,13 @@
 // device reports once a second, and the log of what it played.
 import type { components } from "../../generated/openapi/schema.d.ts";
 import { PlaybackError } from "./errors.ts";
-import { playsType, type Renderer, type Transport } from "./renderer.ts";
+import { playsType, type NextTrack, type Renderer, type Transport } from "./renderer.ts";
+
+/** The upcoming track, as a device's screen shows it. */
+function nextTrack(item: QueueItem | undefined): NextTrack | undefined {
+  if (!item) return undefined;
+  return { title: item.metadata.title, ...(item.metadata.artist !== undefined && { artist: item.metadata.artist }) };
+}
 
 type Schemas = components["schemas"];
 export type QueueItem = Schemas["PlaybackQueueItem"];
@@ -91,7 +97,7 @@ export class PlaybackSession {
   async load(request: LoadRequest): Promise<LoadResponse> {
     const next = request.next ?? [];
     this.#checkFormats([request, ...next]);
-    await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true);
+    await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true, next[0]);
     this.#next = [...next];
     return { targetId: this.#options.targetId, mediaId: this.#current?.mediaId ?? "", state: this.#state.transport };
   }
@@ -99,6 +105,8 @@ export class PlaybackSession {
   setNext(next: QueueItem[]): void {
     this.#checkFormats(next);
     this.#next = [...next];
+    // the screen is a nicety: a device that misses it plays on all the same
+    if (this.#current) this.#renderer.setNext?.(nextTrack(next[0])).catch(() => {});
   }
 
   async play(): Promise<void> {
@@ -165,7 +173,7 @@ export class PlaybackSession {
     }
   }
 
-  async #start(item: QueueItem, positionMs: number, autoplay: boolean): Promise<void> {
+  async #start(item: QueueItem, positionMs: number, autoplay: boolean, upcoming: QueueItem | undefined): Promise<void> {
     let media: { id: string; token: string };
     try {
       media = await this.#options.createMedia(item.source.path);
@@ -191,6 +199,8 @@ export class PlaybackSession {
       ...(item.metadata.album !== undefined && { album: item.metadata.album }),
       ...(item.metadata.durationMs !== undefined && { durationMs: item.metadata.durationMs }),
       ...(artUrl !== undefined && { artUrl }),
+      ...(item.source.segment !== undefined && { segment: { startMs, endMs } }),
+      ...(upcoming !== undefined && { next: nextTrack(upcoming) }),
     });
     const offset = startMs + positionMs;
     if (autoplay) {
@@ -339,7 +349,7 @@ export class PlaybackSession {
       return;
     }
     try {
-      await this.#start(next, 0, true);
+      await this.#start(next, 0, true, this.#next[0]);
     } catch (error) {
       const code = error instanceof PlaybackError ? error.code : "INTERNAL_ERROR";
       const message = error instanceof Error ? error.message : String(error);

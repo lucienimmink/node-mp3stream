@@ -6,6 +6,8 @@ export const NAMESPACE = {
   heartbeat: "urn:x-cast:com.google.cast.tp.heartbeat",
   receiver: "urn:x-cast:com.google.cast.receiver",
   media: "urn:x-cast:com.google.cast.media",
+  /** The JSMusicDB receiver's own messages: the next track, debug. */
+  jsmusicdb: "urn:x-cast:org.arielext.jsmusicdb",
 } as const;
 
 /** Google's receiver app that plays a media URL: no app ID to register. */

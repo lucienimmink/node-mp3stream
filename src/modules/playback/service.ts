@@ -222,7 +222,7 @@ export async function discoverCast(): Promise<Discovered[]> {
     let renderer = castRenderers.get(device.id);
     if (renderer) renderer.update(device);
     else {
-      renderer = new CastRenderer(device);
+      renderer = new CastRenderer(device, castOptions());
       castRenderers.set(device.id, renderer);
       // whether its volume is fixed, before it is listed
       await renderer.probe();
@@ -250,6 +250,12 @@ export async function discoverAll(): Promise<Discovered[]> {
 let service: PlaybackService | undefined;
 
 /** Remote playback is on unless REMOTE_PLAYBACK is false. */
+/** CAST_APP_ID: the receiver app Cast devices play in; CAST_DEBUG=true: its debug overlay. */
+export function castOptions(): { appId?: string; debug?: boolean } {
+  const appId = process.env.CAST_APP_ID?.trim();
+  return { ...(appId && { appId }), ...(process.env.CAST_DEBUG === "true" && { debug: true }) };
+}
+
 export const remotePlaybackEnabled = (): boolean => process.env.REMOTE_PLAYBACK !== "false";
 
 export function getPlaybackService(): PlaybackService {

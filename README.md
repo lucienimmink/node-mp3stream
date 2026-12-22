@@ -74,7 +74,8 @@ smaller to download.
 node-mp3stream can play music on devices on your network: DLNA renderers,
 such as TVs, receivers and network speakers, and Google Cast devices, such as
 a Chromecast, Google TV, Android TV or a Cast speaker. Cast plays through
-Google's Default Media Receiver; there is nothing to install on the device.
+Google's Default Media Receiver, or the JSMusicDB receiver with
+`CAST_APP_ID`; there is nothing to install on the device.
 An app like JSMusicDB lists them and tells the
 server what to play; the device fetches the music from the server itself, so
 the app only acts as a remote control. Every signed-in account can see and
@@ -92,6 +93,14 @@ Settings:
   `http://192.168.1.17:16882`. Without it, the server uses its own address on
   the local network and `PORT`. Set it when that guess is wrong, for example
   behind a reverse proxy or with more than one network.
+- `CAST_APP_ID` is the Cast receiver app devices play in, by its app ID.
+  Without it, Google's Default Media Receiver, which shows the album art and
+  the track's names. The JSMusicDB receiver also shows the next track and the
+  time of a track in a cue sheet. When a device can't start the app (it is
+  not published yet, or not for that device), the server uses the Default
+  Media Receiver there instead, and tries again after 15 minutes.
+- `CAST_DEBUG=true` shows the JSMusicDB receiver's debug overlay on the TV:
+  load errors and a sound level meter.
 
 Devices fetch music over plain HTTP; with `USESSL=true` they will most likely
 refuse the server's certificate.

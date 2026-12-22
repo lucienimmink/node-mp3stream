@@ -11,13 +11,15 @@ export interface FakeCastOptions {
   fixedVolume?: boolean;
   /** Content types its player fails to load. */
   refuses?: string[];
+  /** Receiver apps it starts besides the Default Media Receiver; others fail, as when not registered. */
+  apps?: string[];
 }
 
 export interface FakeCast {
   port: number;
   /** Every message it got, by its type. */
   received: { namespace: string; type: string; payload: Record<string, unknown> }[];
-  state: { app?: { transportId: string; sessionId: string } | undefined; contentId?: string; volume: number; muted: boolean };
+  state: { app?: { appId: string; transportId: string; sessionId: string } | undefined; contentId?: string; volume: number; muted: boolean };
   /** The user closes the media player on the TV. */
   closeApp(): void;
   close(): Promise<void>;
@@ -46,7 +48,7 @@ export async function startFakeCast(options: FakeCastOptions = {}): Promise<Fake
     }
   };
   const receiverStatus = () => ({
-    applications: state.app ? [{ appId: DEFAULT_MEDIA_RECEIVER, displayName: "Default Media Receiver", ...state.app }] : [],
+    applications: state.app ? [{ displayName: "Receiver", ...state.app }] : [],
     volume: { level: state.volume, muted: state.muted, controlType: options.fixedVolume ? "fixed" : "attenuation" },
   });
   const mediaStatus = () => {
@@ -84,8 +86,13 @@ export async function startFakeCast(options: FakeCastOptions = {}): Promise<Fake
         if (message.namespace === NAMESPACE.receiver) {
           if (type === "GET_STATUS") answer(NAMESPACE.receiver, { type: "RECEIVER_STATUS", status: receiverStatus() });
           if (type === "LAUNCH") {
+            const appId = String(payload.appId);
+            if (appId !== DEFAULT_MEDIA_RECEIVER && !options.apps?.includes(appId)) {
+              answer(NAMESPACE.receiver, { type: "LAUNCH_ERROR", reason: "NOT_FOUND" });
+              continue;
+            }
             sessions++;
-            state.app = { transportId: `web-${sessions}`, sessionId: `session-${sessions}` };
+            state.app = { appId, transportId: `web-${sessions}`, sessionId: `session-${sessions}` };
             media = undefined;
             // the status comes without the request's id, as from a real device
             setTimeout(() => reply(message.source, "receiver-0", NAMESPACE.receiver, { type: "RECEIVER_STATUS", requestId: 0, status: receiverStatus() }), 20);
