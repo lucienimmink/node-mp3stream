@@ -1,0 +1,373 @@
+// What one target plays: the current track and the ones after it, what the
+// device reports once a second, and the log of what it played.
+import type { components } from "../../generated/openapi/schema.d.ts";
+import { PlaybackError } from "./errors.ts";
+import { playsType, type Renderer, type Transport } from "./renderer.ts";
+
+type Schemas = components["schemas"];
+export type QueueItem = Schemas["PlaybackQueueItem"];
+// autoplay and positionMs have defaults: a request may leave them out
+export type LoadRequest = Omit<Schemas["LoadMediaRequest"], "autoplay" | "positionMs"> &
+  Partial<Pick<Schemas["LoadMediaRequest"], "autoplay" | "positionMs">>;
+export type LoadResponse = Schemas["LoadMediaResponse"];
+export type PlaybackState = Schemas["PlaybackState"];
+export type LogEntry = Schemas["PlaybackLogEntry"];
+
+const LOG_KEPT_MS = 24 * 60 * 60 * 1000;
+/** A device that stops this close to the end has finished the track; further off, someone stopped it. */
+const END_MARGIN_MS = 4000;
+const FAILURES_BEFORE_ERROR = 3;
+
+export interface SessionOptions {
+  targetId: string;
+  renderer: () => Renderer;
+  formats: () => string[] | undefined;
+  publish: (event: string, data: object) => void;
+  /** A renderer media resource for a library path. */
+  createMedia: (path: string) => Promise<{ id: string; token: string }>;
+  revokeMedia: (token: string) => void;
+  mediaUrl: (token: string) => string;
+  mimeTypeOf: (path: string) => string;
+  pollMs?: number;
+  now?: () => number;
+}
+
+interface Current {
+  item: QueueItem;
+  mediaId: string;
+  token: string;
+  /** The segment in the file, in ms. */
+  startMs: number;
+  endMs?: number;
+  /** Seen playing since it was loaded: only then can it end. */
+  seenPlaying: boolean;
+  startedAt?: number;
+  playedMs: number;
+  lastTick?: number;
+  /** A seek the device refused before it played, done once it does. */
+  pendingSeekMs?: number;
+  lastPositionMs?: number;
+  durationMs?: number;
+}
+
+const mediaNotFound = () => new PlaybackError("MEDIA_NOT_FOUND", "Media resource not found");
+
+export class PlaybackSession {
+  readonly #options: SessionOptions;
+  readonly #pollMs: number;
+  readonly #now: () => number;
+  #current: Current | undefined;
+  #next: QueueItem[] = [];
+  #log: LogEntry[] = [];
+  #state: PlaybackState;
+  #timer: NodeJS.Timeout | undefined;
+  #ticking = false;
+  #failures = 0;
+
+  constructor(options: SessionOptions) {
+    this.#options = options;
+    this.#pollMs = options.pollMs ?? 1000;
+    this.#now = options.now ?? Date.now;
+    this.#state = { targetId: options.targetId, transport: "idle", updatedAt: new Date(this.#now()).toISOString() };
+  }
+
+  get #renderer(): Renderer {
+    return this.#options.renderer();
+  }
+
+  state(): PlaybackState {
+    return { ...this.#state };
+  }
+
+  /** The plays since then, oldest first; the whole log without a time. */
+  log(since?: Date): LogEntry[] {
+    this.#pruneLog();
+    const after = since?.getTime() ?? -Infinity;
+    return this.#log.filter((entry) => Date.parse(entry.startedAt) > after);
+  }
+
+  async load(request: LoadRequest): Promise<LoadResponse> {
+    const next = request.next ?? [];
+    this.#checkFormats([request, ...next]);
+    await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true);
+    this.#next = [...next];
+    return { targetId: this.#options.targetId, mediaId: this.#current?.mediaId ?? "", state: this.#state.transport };
+  }
+
+  setNext(next: QueueItem[]): void {
+    this.#checkFormats(next);
+    this.#next = [...next];
+  }
+
+  async play(): Promise<void> {
+    await this.#renderer.play();
+    this.#startPolling();
+  }
+
+  async pause(): Promise<void> {
+    await this.#renderer.pause();
+  }
+
+  /** Stops the device and forgets the current and upcoming tracks. */
+  async stop(): Promise<void> {
+    await this.#renderer.stop();
+    this.#finishCurrent();
+    this.#current = undefined;
+    this.#next = [];
+    this.#setState({ transport: "stopped" });
+    this.#stopPolling();
+  }
+
+  /** To a position in the track: in a segment, from its start. */
+  async seek(positionMs: number): Promise<void> {
+    if (!this.#renderer.capabilities.seek) throw new PlaybackError("UNSUPPORTED_OPERATION", "The selected renderer does not support seeking.");
+    const current = this.#current;
+    if (current?.durationMs !== undefined && positionMs > current.durationMs) {
+      throw new PlaybackError("INVALID_POSITION", "The position is past the end of the track.");
+    }
+    await this.#renderer.seek((current?.startMs ?? 0) + positionMs);
+  }
+
+  async setVolume(change: { volume?: number; muted?: boolean }): Promise<void> {
+    const { capabilities } = this.#renderer;
+    if (change.volume !== undefined && !capabilities.volume) throw new PlaybackError("UNSUPPORTED_OPERATION", "The selected renderer has a fixed volume.");
+    if (change.muted !== undefined && !capabilities.mute) throw new PlaybackError("UNSUPPORTED_OPERATION", "The selected renderer can't be muted.");
+    if (change.volume !== undefined) await this.#renderer.setVolume(change.volume);
+    if (change.muted !== undefined) await this.#renderer.setMute(change.muted);
+    const volume = await this.#renderer.volume().catch(() => change);
+    const reported = { ...(volume.volume !== undefined && { volume: volume.volume }), ...(volume.muted !== undefined && { muted: volume.muted }) };
+    Object.assign(this.#state, reported);
+    this.#options.publish("playback.volume", reported);
+  }
+
+  /** Reads the device once, as the poll does; for a state asked while nothing plays. */
+  async refresh(): Promise<PlaybackState> {
+    if (!this.#timer) await this.#tick();
+    return this.state();
+  }
+
+  dispose(): void {
+    this.#stopPolling();
+    this.#finishCurrent();
+    this.#current = undefined;
+    this.#next = [];
+  }
+
+  #checkFormats(items: QueueItem[]): void {
+    const formats = this.#options.formats();
+    for (const item of items) {
+      const type = item.metadata.mimeType ?? this.#options.mimeTypeOf(item.source.path);
+      if (!playsType(formats, type)) {
+        throw new PlaybackError("UNSUPPORTED_MEDIA", `The selected renderer does not support ${type}.`);
+      }
+    }
+  }
+
+  async #start(item: QueueItem, positionMs: number, autoplay: boolean): Promise<void> {
+    let media: { id: string; token: string };
+    try {
+      media = await this.#options.createMedia(item.source.path);
+    } catch {
+      throw mediaNotFound();
+    }
+    this.#finishCurrent();
+    const startMs = item.source.segment?.startMs ?? 0;
+    const endMs = item.source.segment?.endMs;
+    const durationMs = endMs !== undefined ? endMs - startMs : item.metadata.durationMs;
+    const current: Current = { item, mediaId: media.id, token: media.token, startMs, seenPlaying: false, playedMs: 0 };
+    if (endMs !== undefined) current.endMs = endMs;
+    if (durationMs !== undefined) current.durationMs = durationMs;
+    this.#current = current;
+    const renderer = this.#renderer;
+    await renderer.load({
+      url: this.#options.mediaUrl(media.token),
+      mimeType: item.metadata.mimeType ?? this.#options.mimeTypeOf(item.source.path),
+      title: item.metadata.title,
+      ...(item.metadata.artist !== undefined && { artist: item.metadata.artist }),
+      ...(item.metadata.album !== undefined && { album: item.metadata.album }),
+      ...(item.metadata.durationMs !== undefined && { durationMs: item.metadata.durationMs }),
+    });
+    const offset = startMs + positionMs;
+    if (autoplay) {
+      await renderer.play();
+      if (offset > 0) {
+        // many devices refuse a seek until they play: then it waits for that
+        await renderer.seek(offset).catch(() => (current.pendingSeekMs = offset));
+      }
+    } else if (offset > 0) {
+      current.pendingSeekMs = offset;
+    }
+    this.#setState({
+      transport: autoplay ? "transitioning" : "stopped",
+      mediaId: media.id,
+      trackId: item.metadata.id,
+      positionMs,
+      ...(durationMs !== undefined && { durationMs }),
+    });
+    this.#startPolling();
+  }
+
+  /** Puts the current track in the log, when it played, and ends its token. */
+  #finishCurrent(): void {
+    const current = this.#current;
+    if (!current) return;
+    this.#options.revokeMedia(current.token);
+    if (!current.seenPlaying || current.startedAt === undefined) return;
+    this.#log.push({
+      trackId: current.item.metadata.id,
+      startedAt: new Date(current.startedAt).toISOString(),
+      playedMs: Math.round(current.playedMs),
+      ...(current.durationMs !== undefined && { durationMs: current.durationMs }),
+    });
+    this.#pruneLog();
+  }
+
+  #pruneLog(): void {
+    const oldest = this.#now() - LOG_KEPT_MS;
+    this.#log = this.#log.filter((entry) => Date.parse(entry.startedAt) >= oldest);
+  }
+
+  #startPolling(): void {
+    if (this.#timer) return;
+    this.#timer = setInterval(() => void this.#tick(), this.#pollMs);
+    this.#timer.unref();
+  }
+
+  #stopPolling(): void {
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = undefined;
+  }
+
+  async #tick(): Promise<void> {
+    if (this.#ticking) return;
+    this.#ticking = true;
+    try {
+      const status = await this.#renderer.status();
+      this.#failures = 0;
+      await this.#observe(status.transport, status.positionMs, status.durationMs);
+    } catch (error) {
+      this.#failures++;
+      if (this.#failures === FAILURES_BEFORE_ERROR) {
+        const code = error instanceof PlaybackError ? error.code : "INTERNAL_ERROR";
+        const message = error instanceof Error ? error.message : String(error);
+        this.#options.publish("playback.error", { error: { code, message, targetId: this.#options.targetId } });
+        this.#setState({ transport: "error" });
+        this.#stopPolling();
+      }
+    } finally {
+      this.#ticking = false;
+    }
+  }
+
+  async #observe(transport: Transport, filePositionMs: number | undefined, fileDurationMs: number | undefined): Promise<void> {
+    const current = this.#current;
+    if (!current) {
+      this.#setState({ transport });
+      if (transport !== "playing" && transport !== "transitioning") this.#stopPolling();
+      return;
+    }
+    const now = this.#now();
+    const positionMs = filePositionMs === undefined ? undefined : Math.max(0, filePositionMs - current.startMs);
+    if (current.durationMs === undefined && fileDurationMs !== undefined) current.durationMs = Math.max(0, fileDurationMs - current.startMs);
+
+    if (transport === "playing") {
+      if (!current.seenPlaying) {
+        current.seenPlaying = true;
+        current.startedAt = now;
+      }
+      if (current.lastTick !== undefined) current.playedMs += Math.min(now - current.lastTick, this.#pollMs * 3);
+      current.lastTick = now;
+      if (current.pendingSeekMs !== undefined) {
+        const seekTo = current.pendingSeekMs;
+        delete current.pendingSeekMs;
+        await this.#renderer.seek(seekTo).catch(() => undefined);
+      }
+    } else {
+      delete current.lastTick;
+    }
+    if (positionMs !== undefined && transport === "playing") current.lastPositionMs = positionMs;
+
+    // a cue track: the file plays on, so the server stops it at the end of the segment
+    if (current.seenPlaying && current.endMs !== undefined && filePositionMs !== undefined && filePositionMs >= current.endMs) {
+      await this.#renderer.stop().catch(() => undefined);
+      await this.#ended();
+      return;
+    }
+    // a device that stops near the end has finished; further off, someone stopped it there
+    if (current.seenPlaying && this.#state.transport === "playing" && (transport === "stopped" || transport === "idle")) {
+      const last = current.lastPositionMs ?? 0;
+      if (current.durationMs === undefined || current.durationMs - last <= END_MARGIN_MS + this.#pollMs) {
+        await this.#ended();
+        return;
+      }
+    }
+
+    const transportChanged = transport !== this.#state.transport;
+    this.#setState(
+      {
+        transport,
+        ...(positionMs !== undefined && { positionMs }),
+        ...(current.durationMs !== undefined && { durationMs: current.durationMs }),
+      },
+      transportChanged
+    );
+    if (transport === "playing" && positionMs !== undefined) {
+      this.#options.publish("playback.position", {
+        mediaId: current.mediaId,
+        positionMs,
+        ...(current.durationMs !== undefined && { durationMs: current.durationMs }),
+      });
+    }
+  }
+
+  /** The current track ended: log it, say so, and play the next one. */
+  async #ended(): Promise<void> {
+    const current = this.#current;
+    if (!current) return;
+    this.#finishCurrent();
+    this.#current = undefined;
+    this.#options.publish("playback.ended", { mediaId: current.mediaId, trackId: current.item.metadata.id });
+    const next = this.#next.shift();
+    if (!next) {
+      this.#setState({ transport: "stopped" });
+      this.#stopPolling();
+      return;
+    }
+    try {
+      await this.#start(next, 0, true);
+    } catch (error) {
+      const code = error instanceof PlaybackError ? error.code : "INTERNAL_ERROR";
+      const message = error instanceof Error ? error.message : String(error);
+      this.#options.publish("playback.error", { error: { code, message, targetId: this.#options.targetId } });
+      this.#setState({ transport: "error" });
+      this.#stopPolling();
+    }
+  }
+
+  /** Updates the state; says so with `playback.state` when asked, or when the track or transport changed. */
+  #setState(change: Partial<Omit<PlaybackState, "targetId">>, announce?: boolean): void {
+    const before = this.#state;
+    const current = this.#current;
+    const state: PlaybackState = {
+      ...before,
+      ...change,
+      updatedAt: new Date(this.#now()).toISOString(),
+    };
+    if (!current && change.mediaId === undefined) {
+      delete state.mediaId;
+      delete state.trackId;
+      delete state.positionMs;
+      delete state.durationMs;
+    }
+    this.#state = state;
+    const changed = announce ?? (before.transport !== state.transport || before.mediaId !== state.mediaId);
+    if (!changed) return;
+    this.#options.publish("playback.state", {
+      transport: state.transport,
+      ...(state.mediaId !== undefined && { mediaId: state.mediaId }),
+      ...(state.trackId !== undefined && { trackId: state.trackId }),
+      ...(state.positionMs !== undefined && { positionMs: state.positionMs }),
+      ...(state.durationMs !== undefined && { durationMs: state.durationMs }),
+    });
+  }
+}

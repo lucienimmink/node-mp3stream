@@ -1,0 +1,209 @@
+// The playback targets on the network: found by discovery every few minutes,
+// each with its session. A target is a device in the house, not an account's.
+import type { components } from "../../generated/openapi/schema.d.ts";
+import createLogger from "../logger.ts";
+import { createMediaResource, mimeTypeOf, rendererBaseUrl, revokeMediaToken } from "../mediaTokens.ts";
+import { publishSse } from "../sseClients.ts";
+import { DlnaRenderer } from "./dlna.ts";
+import { PlaybackError } from "./errors.ts";
+import type { Renderer } from "./renderer.ts";
+import { PlaybackSession } from "./session.ts";
+import { fetchDeviceDescription, searchSsdp } from "./ssdp.ts";
+
+export type PlaybackTarget = components["schemas"]["PlaybackTarget"];
+
+const logger = createLogger("playback");
+const DISCOVERY_INTERVAL_MS = 5 * 60 * 1000;
+/** Missed rounds before a target is unavailable, and before it is removed. */
+const MISSED_UNAVAILABLE = 3;
+const MISSED_REMOVED = 6;
+
+/** A device a discovery round found. */
+export interface Discovered {
+  id: string;
+  type: PlaybackTarget["type"];
+  name: string;
+  manufacturer?: string;
+  model?: string;
+  renderer: Renderer;
+}
+
+interface Entry {
+  target: PlaybackTarget;
+  renderer: Renderer;
+  session: PlaybackSession;
+  missed: number;
+}
+
+export interface PlaybackServiceOptions {
+  /** Finds the devices on the network; each round of discovery calls it. */
+  discover: () => Promise<Discovered[]>;
+  publish?: (event: string, data: object, targetId?: string) => void;
+  pollMs?: number;
+}
+
+export class PlaybackService {
+  readonly #options: PlaybackServiceOptions;
+  readonly #entries = new Map<string, Entry>();
+  #discovering: Promise<void> | undefined;
+  #timer: NodeJS.Timeout | undefined;
+
+  constructor(options: PlaybackServiceOptions) {
+    this.#options = options;
+  }
+
+  #publish(event: string, data: object, targetId?: string): void {
+    this.#options.publish?.(event, data, targetId);
+  }
+
+  list(): PlaybackTarget[] {
+    return [...this.#entries.values()].map((entry) => structuredClone(entry.target));
+  }
+
+  /** The session of a target that can be controlled now. */
+  session(targetId: string): PlaybackSession {
+    const entry = this.#entries.get(targetId);
+    if (!entry) throw new PlaybackError("TARGET_NOT_FOUND", "Playback target was not found.");
+    if (!entry.target.available) throw new PlaybackError("TARGET_UNAVAILABLE", "Playback target is currently unavailable.");
+    return entry.session;
+  }
+
+  /** The session of a known target, also an unavailable one: for its state and its log. */
+  knownSession(targetId: string): PlaybackSession {
+    const entry = this.#entries.get(targetId);
+    if (!entry) throw new PlaybackError("TARGET_NOT_FOUND", "Playback target was not found.");
+    return entry.session;
+  }
+
+  /** Discovers now and every 5 minutes. */
+  start(intervalMs = DISCOVERY_INTERVAL_MS): void {
+    if (this.#timer) return;
+    void this.discover();
+    this.#timer = setInterval(() => void this.discover(), intervalMs);
+    this.#timer.unref();
+  }
+
+  stop(): void {
+    if (this.#timer) clearInterval(this.#timer);
+    this.#timer = undefined;
+    for (const entry of this.#entries.values()) entry.session.dispose();
+  }
+
+  /** One round of discovery; a round asked for while one runs joins it. */
+  discover(): Promise<void> {
+    this.#discovering ??= this.#discoverRound().finally(() => (this.#discovering = undefined));
+    return this.#discovering;
+  }
+
+  async #discoverRound(): Promise<void> {
+    let found: Discovered[];
+    try {
+      found = await this.#options.discover();
+    } catch (error) {
+      logger.warn(`Discovery of playback targets failed: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    const seen = new Set<string>();
+    for (const device of found) {
+      seen.add(device.id);
+      await this.#upsert(device);
+    }
+    for (const [id, entry] of this.#entries) {
+      if (seen.has(id)) continue;
+      entry.missed++;
+      if (entry.missed >= MISSED_REMOVED) {
+        entry.session.dispose();
+        this.#entries.delete(id);
+        this.#publish("playback.target-removed", { targetId: id }, id);
+      } else if (entry.missed >= MISSED_UNAVAILABLE && entry.target.available) {
+        entry.target.available = false;
+        this.#publish("playback.target-updated", { target: structuredClone(entry.target) }, id);
+      }
+    }
+  }
+
+  async #upsert(device: Discovered): Promise<void> {
+    const existing = this.#entries.get(device.id);
+    const formats = await device.renderer.formats().catch(() => undefined);
+    const target: PlaybackTarget = {
+      id: device.id,
+      type: device.type,
+      name: device.name,
+      available: true,
+      capabilities: { ...device.renderer.capabilities },
+      ...(device.manufacturer !== undefined && { manufacturer: device.manufacturer }),
+      ...(device.model !== undefined && { model: device.model }),
+      ...(formats !== undefined && { formats }),
+    };
+    if (existing) {
+      // its address may have changed: the session uses the renderer found last
+      existing.renderer = device.renderer;
+      existing.missed = 0;
+      const changed = JSON.stringify(existing.target) !== JSON.stringify(target);
+      existing.target = target;
+      if (changed) this.#publish("playback.target-updated", { target: structuredClone(target) }, device.id);
+      return;
+    }
+    const entry: Entry = {
+      target,
+      renderer: device.renderer,
+      missed: 0,
+      session: undefined as unknown as PlaybackSession,
+    };
+    entry.session = new PlaybackSession({
+      targetId: device.id,
+      renderer: () => entry.renderer,
+      formats: () => entry.target.formats,
+      publish: (event, data) => this.#publish(event, data, device.id),
+      createMedia: (path) => createMediaResource(path, "renderer"),
+      revokeMedia: revokeMediaToken,
+      mediaUrl: (token) => `${rendererBaseUrl()}/api/media/${token}`,
+      mimeTypeOf,
+      ...(this.#options.pollMs !== undefined && { pollMs: this.#options.pollMs }),
+    });
+    this.#entries.set(device.id, entry);
+    logger.info(`Found playback target ${device.name} (${device.id})`);
+    this.#publish("playback.target-added", { target: structuredClone(target) }, device.id);
+  }
+}
+
+/** The DLNA renderers on the network, by SSDP. */
+export async function discoverDlna(): Promise<Discovered[]> {
+  const responses = await searchSsdp();
+  const devices = await Promise.allSettled(responses.map((response) => fetchDeviceDescription(response.location)));
+  const found = new Map<string, Discovered>();
+  for (const result of devices) {
+    if (result.status !== "fulfilled" || !result.value) continue;
+    const device = result.value;
+    const id = `dlna:${device.udn}`;
+    if (found.has(id)) continue;
+    found.set(id, {
+      id,
+      type: "dlna",
+      name: device.name,
+      ...(device.manufacturer !== undefined && { manufacturer: device.manufacturer }),
+      ...(device.model !== undefined && { model: device.model }),
+      renderer: new DlnaRenderer(device),
+    });
+  }
+  return [...found.values()];
+}
+
+let service: PlaybackService | undefined;
+
+/** Remote playback is on unless REMOTE_PLAYBACK is false. */
+export const remotePlaybackEnabled = (): boolean => process.env.REMOTE_PLAYBACK !== "false";
+
+export function getPlaybackService(): PlaybackService {
+  service ??= new PlaybackService({
+    discover: discoverDlna,
+    publish: (event, data, targetId) => void publishSse(event, data, undefined, targetId),
+  });
+  return service;
+}
+
+/** For tests: a service with fake devices in place of the network. */
+export function setPlaybackService(replacement: PlaybackService | undefined): void {
+  service?.stop();
+  service = replacement;
+}

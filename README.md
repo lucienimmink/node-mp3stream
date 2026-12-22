@@ -69,6 +69,41 @@ tries again every minute and gives up after an hour.
 A reverse proxy that compresses JSON makes the collection several times
 smaller to download.
 
+## Remote playback
+
+node-mp3stream can play music on DLNA renderers on your network, such as TVs,
+receivers and network speakers. An app like JSMusicDB lists them and tells the
+server what to play; the device fetches the music from the server itself, so
+the app only acts as a remote control. Every signed-in account can see and
+control every device.
+
+The server looks for devices when it starts and every 5 minutes after that.
+It turns down files a device can't play before sending them to it; there is no
+transcoding.
+
+Settings:
+
+- `REMOTE_PLAYBACK=false` turns remote playback off. It is on by default.
+- `RENDERER_BASE_URL` is the address devices use to fetch music, such as
+  `http://192.168.1.17:16882`. Without it, the server uses its own address on
+  the local network and `PORT`. Set it when that guess is wrong, for example
+  behind a reverse proxy or with more than one network.
+
+Devices fetch music over plain HTTP; with `USESSL=true` they will most likely
+refuse the server's certificate.
+
+The network has to let the devices in:
+
+- **Firewall:** devices connect to the server's port. If the machine running
+  node-mp3stream has a firewall that drops incoming connections, allow them,
+  for example with ufw: `sudo ufw allow from 192.168.1.0/24 to any port 16882 proto tcp`.
+- **Docker:** finding devices uses multicast, which doesn't cross Docker's
+  default bridge network. Run the container with `--network host` (in place
+  of `-p 16882:16882`), and set `RENDERER_BASE_URL` to the host's address.
+
+Google Cast devices (Chromecast, Google TV, Android TV) are planned next; see
+`remote-playback-plan.md`.
+
 ## About SSL
 
 In `config.json` you can point to the certificate and the key used for SSL. Please update the paths manually. Most likely these files can only be read by the root user, if so restart the app as root.
@@ -90,6 +125,8 @@ Build the container by issuing the command
 To run it deamonized
 `pnpm run docker:run`
 Please refer to the `package.json` to alter settings like the port and music volume.
+To play on devices on your network, run the container with `--network host`;
+see [Remote playback](#remote-playback).
 
 Then add your first account inside the running container:
 `docker exec -it <container> pnpm users add <name>`

@@ -145,7 +145,9 @@ export interface paths {
          *     externally reachable URL.
          *
          *     For `renderer`, the optional target ID identifies the playback target
-         *     that will consume the resource.
+         *     that will consume the resource. A renderer resource gets the
+         *     server's address on the local network and lives until its device
+         *     loads other media, or 15 minutes after its last request.
          */
         post: operations["createMediaResource"];
         delete?: never;
@@ -394,7 +396,8 @@ export interface paths {
          *     Local browser playback belongs to JSMusicDB and is not returned.
          *
          *     DLNA targets use their UPnP UDN/UUID as the basis for stable
-         *     identity. IP addresses are not stable target identifiers.
+         *     identity, Cast targets the `id` in their mDNS TXT record. IP
+         *     addresses are not stable target identifiers.
          */
         get: operations["getPlaybackTargets"];
         put?: never;
@@ -419,7 +422,11 @@ export interface paths {
          * @description Starts asynchronous renderer discovery.
          *
          *     For DLNA this performs SSDP discovery and processes UPnP device
-         *     descriptions.
+         *     descriptions. For Cast it browses mDNS for `_googlecast._tcp`.
+         *
+         *     The server also discovers at start and every 5 minutes. A target
+         *     that misses three discoveries in a row becomes unavailable, then is
+         *     removed.
          *
          *     The call returns immediately.
          *
@@ -459,7 +466,20 @@ export interface paths {
          *     loaded.
          *
          *     If `positionMs` is supplied, node-mp3stream attempts to seek after
-         *     loading.
+         *     loading. With a `segment` in the source, `positionMs` counts from
+         *     the segment's start.
+         *
+         *     A source with a `segment` is a cue sheet track: node-mp3stream
+         *     seeks to its start, and at its end stops the device and sends
+         *     `playback.ended`, within about a second.
+         *
+         *     `next` holds up to 3 tracks to play after this one. When a track
+         *     ends, node-mp3stream sends `playback.ended` for it, loads the next
+         *     one itself and sends `playback.state` with that one's `trackId`.
+         *     `PUT /api/playback/targets/{targetId}/next` replaces them.
+         *
+         *     A track in a format the target does not play (its `formats`) is
+         *     refused with `415 UNSUPPORTED_MEDIA` before it is sent.
          */
         put: operations["loadPlaybackMedia"];
         post?: never;
@@ -586,6 +606,55 @@ export interface paths {
          *     not itself imply that the renderer reached that state.
          */
         get: operations["getPlaybackTargetState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playback/targets/{targetId}/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the upcoming tracks
+         * @description Replaces the tracks the target plays after the current one, as
+         *     `next` of `PUT /api/playback/targets/{targetId}/media` sets them:
+         *     when the queue changes, such as after shuffling or when a track is
+         *     added or removed. An empty list lets the target stop after the
+         *     current track.
+         */
+        put: operations["setPlaybackTargetNext"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playback/targets/{targetId}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get what a target played
+         * @description The tracks the target played, oldest first: each with the time it
+         *     started and how long it played, so a client that was away can
+         *     scrobble the plays that count.
+         *
+         *     The log is kept in memory for 24 hours. It is empty after the
+         *     server restarts.
+         */
+        get: operations["getPlaybackTargetLog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1038,7 +1107,12 @@ export interface components {
             expiresAt: string;
         };
         /** @enum {string} */
-        PlaybackTargetType: "dlna";
+        PlaybackTargetType: "dlna" | "cast";
+        /**
+         * @description What the target can do. A Cast device whose volume is fixed, such as
+         *     a TV that leaves the volume to its own remote, has `volume` and
+         *     `mute` false.
+         */
         PlaybackCapabilities: {
             play: boolean;
             pause: boolean;
@@ -1059,6 +1133,19 @@ export interface components {
             model?: string;
             available: boolean;
             capabilities: components["schemas"]["PlaybackCapabilities"];
+            /**
+             * @description The MIME types the target plays: for DLNA from
+             *     `ConnectionManager.GetProtocolInfo`, for Cast a fixed list.
+             *     Left out when the target does not say.
+             * @example [
+             *       "audio/mpeg",
+             *       "audio/mp4",
+             *       "audio/flac",
+             *       "audio/ogg",
+             *       "audio/wav"
+             *     ]
+             */
+            formats?: string[];
         };
         /** @enum {string} */
         PlaybackTransportState: "idle" | "loading" | "playing" | "paused" | "stopped" | "transitioning" | "error" | "unknown";
@@ -1068,6 +1155,12 @@ export interface components {
             transport: components["schemas"]["PlaybackTransportState"];
             /** @example c69f5811 */
             mediaId?: string;
+            /**
+             * @description The `metadata.id` of the track that plays, so a client that was
+             *     away knows which track it is.
+             * @example 9f3c2a7b1d4e6f80
+             */
+            trackId?: string;
             /** @example 127532 */
             positionMs?: number;
             /** @example 256000 */
@@ -1089,6 +1182,46 @@ export interface components {
              * @example /The Gathering/Souvenirs/06 - Heroes for Ghosts.flac
              */
             path: string;
+            segment?: components["schemas"]["PlaybackSegment"];
+        };
+        /**
+         * @description The part of the file that is the track: a track of a cue sheet.
+         *     Without `endMs`, until the end of the file.
+         */
+        PlaybackSegment: {
+            /** @example 1263000 */
+            startMs: number;
+            /** @example 1519000 */
+            endMs?: number;
+        };
+        PlaybackQueueItem: {
+            source: components["schemas"]["LibraryPlaybackSource"];
+            metadata: components["schemas"]["PlaybackMediaMetadata"];
+        };
+        PlaybackNextRequest: {
+            next: components["schemas"]["PlaybackQueueItem"][];
+        };
+        PlaybackLogEntry: {
+            /**
+             * @description The `metadata.id` the track was loaded with.
+             * @example 9f3c2a7b1d4e6f80
+             */
+            trackId: string;
+            /**
+             * Format: date-time
+             * @example 2026-12-22T19:31:04.000Z
+             */
+            startedAt: string;
+            /**
+             * @description How long it played, not counting pauses.
+             * @example 241000
+             */
+            playedMs: number;
+            /** @example 256000 */
+            durationMs?: number;
+        };
+        PlaybackLog: {
+            entries: components["schemas"]["PlaybackLogEntry"][];
         };
         PlaybackMediaMetadata: {
             id: string;
@@ -1133,6 +1266,8 @@ export interface components {
             autoplay: boolean;
             /** @default 0 */
             positionMs: number;
+            /** @description The tracks to play after this one, in order. */
+            next?: components["schemas"]["PlaybackQueueItem"][];
         };
         LoadMediaResponse: {
             /** @example dlna:uuid:abc123 */
@@ -1152,7 +1287,7 @@ export interface components {
             muted?: boolean;
         } | unknown | unknown;
         /** @enum {string} */
-        PlaybackErrorCode: "TARGET_NOT_FOUND" | "TARGET_UNAVAILABLE" | "UNSUPPORTED_OPERATION" | "UNSUPPORTED_MEDIA" | "MEDIA_NOT_FOUND" | "MEDIA_NOT_REACHABLE" | "INVALID_POSITION" | "UPNP_ERROR" | "COMMAND_TIMEOUT" | "AUTHENTICATION_REQUIRED" | "INTERNAL_ERROR";
+        PlaybackErrorCode: "TARGET_NOT_FOUND" | "TARGET_UNAVAILABLE" | "UNSUPPORTED_OPERATION" | "UNSUPPORTED_MEDIA" | "MEDIA_NOT_FOUND" | "MEDIA_NOT_REACHABLE" | "INVALID_POSITION" | "UPNP_ERROR" | "CAST_ERROR" | "COMMAND_TIMEOUT" | "AUTHENTICATION_REQUIRED" | "INTERNAL_ERROR";
         ApiError: {
             code: string;
             message: string;
@@ -1177,6 +1312,11 @@ export interface components {
         PlaybackStateEventData: {
             transport: components["schemas"]["PlaybackTransportState"];
             mediaId?: string;
+            /**
+             * @description The `metadata.id` of the track, also of one the server loaded
+             *     from the upcoming tracks.
+             */
+            trackId?: string;
             positionMs?: number;
             durationMs?: number;
         };
@@ -1191,6 +1331,8 @@ export interface components {
         } | unknown | unknown;
         PlaybackEndedEventData: {
             mediaId: string;
+            /** @description The `metadata.id` of the track that ended. */
+            trackId?: string;
         };
         PlaybackTargetEventData: {
             target: components["schemas"]["PlaybackTarget"];
@@ -2217,7 +2359,8 @@ export interface components {
          * @description Stable remote playback target identifier.
          *
          *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
-         *     an IP address.
+         *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+         *     the `id` from the device's mDNS TXT record.
          * @example dlna:uuid:abc123
          */
         TargetId: string;
@@ -2713,7 +2856,8 @@ export interface operations {
                  * @description Stable remote playback target identifier.
                  *
                  *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
-                 *     an IP address.
+                 *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+                 *     the `id` from the device's mDNS TXT record.
                  * @example dlna:uuid:abc123
                  */
                 targetId: components["parameters"]["TargetId"];
@@ -2754,7 +2898,8 @@ export interface operations {
                  * @description Stable remote playback target identifier.
                  *
                  *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
-                 *     an IP address.
+                 *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+                 *     the `id` from the device's mDNS TXT record.
                  * @example dlna:uuid:abc123
                  */
                 targetId: components["parameters"]["TargetId"];
@@ -2787,7 +2932,8 @@ export interface operations {
                  * @description Stable remote playback target identifier.
                  *
                  *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
-                 *     an IP address.
+                 *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+                 *     the `id` from the device's mDNS TXT record.
                  * @example dlna:uuid:abc123
                  */
                 targetId: components["parameters"]["TargetId"];
@@ -2820,7 +2966,8 @@ export interface operations {
                  * @description Stable remote playback target identifier.
                  *
                  *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
-                 *     an IP address.
+                 *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+                 *     the `id` from the device's mDNS TXT record.
                  * @example dlna:uuid:abc123
                  */
                 targetId: components["parameters"]["TargetId"];
@@ -2853,7 +3000,8 @@ export interface operations {
                  * @description Stable remote playback target identifier.
                  *
                  *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
-                 *     an IP address.
+                 *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+                 *     the `id` from the device's mDNS TXT record.
                  * @example dlna:uuid:abc123
                  */
                 targetId: components["parameters"]["TargetId"];
@@ -2891,7 +3039,8 @@ export interface operations {
                  * @description Stable remote playback target identifier.
                  *
                  *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
-                 *     an IP address.
+                 *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+                 *     the `id` from the device's mDNS TXT record.
                  * @example dlna:uuid:abc123
                  */
                 targetId: components["parameters"]["TargetId"];
@@ -2929,7 +3078,8 @@ export interface operations {
                  * @description Stable remote playback target identifier.
                  *
                  *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
-                 *     an IP address.
+                 *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+                 *     the `id` from the device's mDNS TXT record.
                  * @example dlna:uuid:abc123
                  */
                 targetId: components["parameters"]["TargetId"];
@@ -2951,6 +3101,85 @@ export interface operations {
             404: components["responses"]["PlaybackTargetNotFound"];
             500: components["responses"]["ApiInternalError"];
             504: components["responses"]["PlaybackTimeout"];
+        };
+    };
+    setPlaybackTargetNext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Stable remote playback target identifier.
+                 *
+                 *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
+                 *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+                 *     the `id` from the device's mDNS TXT record.
+                 * @example dlna:uuid:abc123
+                 */
+                targetId: components["parameters"]["TargetId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybackNextRequest"];
+            };
+        };
+        responses: {
+            /** @description Upcoming tracks replaced. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ApiBadRequest"];
+            401: components["responses"]["ApiUnauthorized"];
+            404: components["responses"]["PlaybackTargetNotFound"];
+            409: components["responses"]["PlaybackConflict"];
+            415: components["responses"]["PlaybackUnsupportedMedia"];
+            500: components["responses"]["ApiInternalError"];
+        };
+    };
+    getPlaybackTargetLog: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only plays that started after this time. Without it, the whole
+                 *     log.
+                 * @example 2026-12-22T19:30:00.000Z
+                 */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Stable remote playback target identifier.
+                 *
+                 *     DLNA target IDs are derived from the UPnP UDN/UUID rather than
+                 *     an IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with
+                 *     the `id` from the device's mDNS TXT record.
+                 * @example dlna:uuid:abc123
+                 */
+                targetId: components["parameters"]["TargetId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plays since that time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybackLog"];
+                };
+            };
+            400: components["responses"]["ApiBadRequest"];
+            401: components["responses"]["ApiUnauthorized"];
+            404: components["responses"]["PlaybackTargetNotFound"];
+            500: components["responses"]["ApiInternalError"];
         };
     };
     listPlugins: {

@@ -1,13 +1,19 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { trace, type SpanContext } from "@opentelemetry/api";
 import { realpath, stat } from "node:fs/promises";
+
+/** Who fetches the media: the browser that asked, or a renderer on the network. */
+export type MediaPurpose = "browser" | "renderer";
 
 export interface MediaResource {
   id: string;
   token: string;
   filePath: string;
+  purpose: MediaPurpose;
+  /** For a renderer it moves on with each request. */
   expiresAt: Date;
   /** The request that made this resource, so the audio requests can join its trace. */
   createdBy?: SpanContext;
@@ -21,7 +27,7 @@ export function isWithin(root: string, target: string): boolean {
   return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
 }
 
-export async function createMediaResource(requestPath: string): Promise<MediaResource> {
+export async function createMediaResource(requestPath: string, purpose: MediaPurpose = "browser"): Promise<MediaResource> {
   if (!requestPath || requestPath.length > 4096 || requestPath.includes("\0")) {
     throw new Error("INVALID_PATH");
   }
@@ -52,6 +58,7 @@ export async function createMediaResource(requestPath: string): Promise<MediaRes
     id: randomBytes(4).toString("hex"),
     token,
     filePath: realFile,
+    purpose,
     expiresAt: new Date(Date.now() + lifetimeMs),
     ...(createdBy && { createdBy }),
   };
@@ -77,6 +84,8 @@ export function consumeMediaToken(token: string): MediaResource | null {
     resources.delete(token);
     return null;
   }
+  // a device fetches ranges for as long as the track plays: 15 minutes after its last request
+  if (resource.purpose === "renderer") resource.expiresAt = new Date(Date.now() + lifetimeMs);
   return resource;
 }
 
@@ -93,4 +102,61 @@ export async function readFileRange(filePath: string, rangeHeader: string | unde
   const rangeEnd = start === null || requestedEnd === null ? fileStat.size - 1 : Math.min(requestedEnd, fileStat.size - 1);
   if (!Number.isSafeInteger(rangeStart) || !Number.isSafeInteger(rangeEnd) || rangeStart < 0 || rangeStart >= fileStat.size || rangeEnd < rangeStart) throw new Error("INVALID_RANGE");
   return { status: 206 as const, start: rangeStart, end: rangeEnd, size: fileStat.size };
+}
+
+/** Ends a token at once, as when its device loads other media. */
+export function revokeMediaToken(token: string): void {
+  resources.delete(token);
+}
+
+const PRIVATE_RANGES: [RegExp, number][] = [
+  [/^192\.168\./, 0],
+  [/^10\./, 1],
+  [/^172\.(1[6-9]|2\d|3[01])\./, 2],
+];
+// bridges of Docker and virtual machines: devices on the network can't reach them
+const VIRTUAL_INTERFACE = /^(docker|br-|veth|virbr|vmnet|vboxnet|tun|tap|wg|zt)/;
+
+/** The server's first private IPv4 address on the local network, by preference 192.168, then 10, then 172.16–31. */
+export function firstPrivateIPv4(interfaces = os.networkInterfaces()): string | undefined {
+  const candidates = Object.entries(interfaces).flatMap(([name, addresses]) =>
+    VIRTUAL_INTERFACE.test(name)
+      ? []
+      : (addresses ?? []).filter((address) => address.family === "IPv4" && !address.internal).map((address) => address.address)
+  );
+  const ranked = candidates
+    .map((address) => ({ address, rank: PRIVATE_RANGES.find(([range]) => range.test(address))?.[1] }))
+    .filter((candidate): candidate is { address: string; rank: number } => candidate.rank !== undefined)
+    .sort((a, b) => a.rank - b.rank);
+  return ranked[0]?.address;
+}
+
+/**
+ * Where devices on the network fetch media: RENDERER_BASE_URL, or the server's
+ * private address and port. Never the Host of a request, which may be a proxy
+ * or localhost.
+ */
+export function rendererBaseUrl(): string {
+  const configured = process.env.RENDERER_BASE_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  const protocol = process.env.USESSL === "true" ? "https" : "http";
+  return `${protocol}://${firstPrivateIPv4() ?? "localhost"}:${process.env.PORT || 16882}`;
+}
+
+export function mimeTypeOf(filePath: string): string {
+  switch (path.extname(filePath).toLowerCase()) {
+    case ".flac": return "audio/flac";
+    case ".m4a": return "audio/mp4";
+    case ".wav": return "audio/wav";
+    case ".ogg": return "audio/ogg";
+    case ".opus": return "audio/opus";
+    case ".aac": return "audio/aac";
+    case ".aif": case ".aiff": return "audio/aiff";
+    case ".ape": return "audio/x-ape";
+    case ".wv": return "audio/x-wavpack";
+    case ".dsf": return "audio/x-dsf";
+    case ".dff": return "audio/x-dff";
+    case ".wma": return "audio/x-ms-wma";
+    default: return "audio/mpeg";
+  }
 }

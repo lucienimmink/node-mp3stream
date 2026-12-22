@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "7.0.0",
+    "version": "8.0.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
     },
-    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nRemote playback\n===============\n\nRemote playback initially supports DLNA/UPnP AV MediaRenderers.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play\n- scrobbling\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nUploads\n=======\n\nAccounts that may upload add files to the collection: `GET\n/api/uploads` says whether this account may (`canUpload`), and a\nserver without upload support answers `404` there. An upload is\ncreated with the list of its files, sends each file's bytes as a raw\nbody that can resume, and is then committed: the server writes the\ntags into its own copies, names them with the naming scheme, moves\nthem into the music folder and scans only the folders it changed. A\n`dryRun` commit shows the\nresult first and changes nothing.\n\nThe server never overwrites a file and never changes a file outside\nthe music folder. It finds files it took in before by the SHA-256 of\nthe original file, so the same file is not uploaded twice.\n\nLibrary collection\n==================\n\nThe collection is `/data/node-music.v2.json`, in format 2 as the\n[scanner.py README](https://github.com/lucienimmink/scanner.py#output-format)\ndescribes it. A cue track has `start` and `end`, in seconds, and shares\nits `file` with other tracks. `/data/node-music.json` (format 1) is no\nlonger served.\n\n`/data/node-music.v2.json` and `/data/progress.txt` are sent with\n`Cache-Control: public, max-age=0`, so clients see a new scan at once.\n\nA scan ends with a lookup of missing MusicBrainz IDs, which rewrites the\ncollection. `POST /lookup` starts a lookup on its own.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `HEAD`, `POST`, `PUT`,\n`DELETE` and `OPTIONS`, and the request header `Content-Range`. The\nresponse header `Upload-Offset` is exposed. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
+    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nA token for a renderer (`purpose: renderer`) lives until its device\nloads other media, or 15 minutes after its last request, whichever\ncomes first: a device fetches byte ranges for as long as the track\nplays. A token for a browser lives 15 minutes from its creation.\n\nA renderer URL uses the server's address on the local network\n(`RENDERER_BASE_URL`, or the server's first private IPv4 address and\nport), never the `Host` of the request that asked for it: a client may\nreach the server through a proxy or `localhost`, which a device can't.\n\nRemote playback\n===============\n\nRemote playback supports Google Cast devices (Chromecast, Android TV\nand Google TV, with Google's Default Media Receiver) and DLNA/UPnP AV\nMediaRenderers. Both fetch the music over plain HTTP from the renderer\nURL; the server's port must be reachable from them.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n- the upcoming tracks: a client hands over up to 3 tracks after the\n  current one, and the server plays them in turn when the current one\n  ends, also while no client is connected\n- a play log per target: what the device played, kept for 24 hours, so\n  a client that was away can scrobble those plays\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play beyond the upcoming tracks it handed over\n- scrobbling\n\nA target is a device in the house, not an account's: `playback.*`\nevents go to every signed-in client, and every signed-in account may\nload, control and take over any target.\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nUploads\n=======\n\nAccounts that may upload add files to the collection: `GET\n/api/uploads` says whether this account may (`canUpload`), and a\nserver without upload support answers `404` there. An upload is\ncreated with the list of its files, sends each file's bytes as a raw\nbody that can resume, and is then committed: the server writes the\ntags into its own copies, names them with the naming scheme, moves\nthem into the music folder and scans only the folders it changed. A\n`dryRun` commit shows the\nresult first and changes nothing.\n\nThe server never overwrites a file and never changes a file outside\nthe music folder. It finds files it took in before by the SHA-256 of\nthe original file, so the same file is not uploaded twice.\n\nLibrary collection\n==================\n\nThe collection is `/data/node-music.v2.json`, in format 2 as the\n[scanner.py README](https://github.com/lucienimmink/scanner.py#output-format)\ndescribes it. A cue track has `start` and `end`, in seconds, and shares\nits `file` with other tracks. `/data/node-music.json` (format 1) is no\nlonger served.\n\n`/data/node-music.v2.json` and `/data/progress.txt` are sent with\n`Cache-Control: public, max-age=0`, so clients see a new scan at once.\n\nA scan ends with a lookup of missing MusicBrainz IDs, which rewrites the\ncollection. `POST /lookup` starts a lookup on its own.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `HEAD`, `POST`, `PUT`,\n`DELETE` and `OPTIONS`, and the request header `Content-Range`. The\nresponse header `Upload-Offset` is exposed. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
   },
   "servers": [
     {
@@ -251,7 +251,7 @@
         ],
         "operationId": "createMediaResource",
         "summary": "Create a temporary media resource",
-        "description": "Creates a temporary capability URL for a music-library resource.\n\nThis is used for consumers that cannot supply a Bearer Authorization\nheader while retrieving media, including:\n\n- HTML audio elements\n- DLNA/UPnP renderers\n\nThe returned URL contains a random opaque media token.\n\nIt never contains the user's JWT.\n\nThe path is validated against the configured MUSICPATH. Paths and\nsymlinks resolving outside MUSICPATH are rejected.\n\nThe requested purpose allows node-mp3stream to choose an appropriate\nexternally reachable URL.\n\nFor `renderer`, the optional target ID identifies the playback target\nthat will consume the resource.\n",
+        "description": "Creates a temporary capability URL for a music-library resource.\n\nThis is used for consumers that cannot supply a Bearer Authorization\nheader while retrieving media, including:\n\n- HTML audio elements\n- DLNA/UPnP renderers\n\nThe returned URL contains a random opaque media token.\n\nIt never contains the user's JWT.\n\nThe path is validated against the configured MUSICPATH. Paths and\nsymlinks resolving outside MUSICPATH are rejected.\n\nThe requested purpose allows node-mp3stream to choose an appropriate\nexternally reachable URL.\n\nFor `renderer`, the optional target ID identifies the playback target\nthat will consume the resource. A renderer resource gets the\nserver's address on the local network and lives until its device\nloads other media, or 15 minutes after its last request.\n",
         "security": [
           {
             "BearerJwt": []
@@ -856,7 +856,7 @@
         ],
         "operationId": "getPlaybackTargets",
         "summary": "Get discovered remote playback targets",
-        "description": "Returns known remote playback targets.\n\nLocal browser playback belongs to JSMusicDB and is not returned.\n\nDLNA targets use their UPnP UDN/UUID as the basis for stable\nidentity. IP addresses are not stable target identifiers.\n",
+        "description": "Returns known remote playback targets.\n\nLocal browser playback belongs to JSMusicDB and is not returned.\n\nDLNA targets use their UPnP UDN/UUID as the basis for stable\nidentity, Cast targets the `id` in their mDNS TXT record. IP\naddresses are not stable target identifiers.\n",
         "security": [
           {
             "BearerJwt": []
@@ -901,7 +901,7 @@
         ],
         "operationId": "discoverPlaybackTargets",
         "summary": "Discover remote playback targets",
-        "description": "Starts asynchronous renderer discovery.\n\nFor DLNA this performs SSDP discovery and processes UPnP device\ndescriptions.\n\nThe call returns immediately.\n\nDiscovery results become available through:\n\n- `/api/playback/targets`\n- `playback.target-added`\n- `playback.target-updated`\n- `playback.target-removed`\n",
+        "description": "Starts asynchronous renderer discovery.\n\nFor DLNA this performs SSDP discovery and processes UPnP device\ndescriptions. For Cast it browses mDNS for `_googlecast._tcp`.\n\nThe server also discovers at start and every 5 minutes. A target\nthat misses three discoveries in a row becomes unavailable, then is\nremoved.\n\nThe call returns immediately.\n\nDiscovery results become available through:\n\n- `/api/playback/targets`\n- `playback.target-added`\n- `playback.target-updated`\n- `playback.target-removed`\n",
         "security": [
           {
             "BearerJwt": []
@@ -927,7 +927,7 @@
         ],
         "operationId": "loadPlaybackMedia",
         "summary": "Load media on a playback target",
-        "description": "Loads a JSMusicDB library track on the selected remote playback\ntarget.\n\nnode-mp3stream creates an opaque temporary media capability for the\nrenderer and supplies that URL to the renderer.\n\nThe client's JWT is never exposed to the renderer.\n\nIf `autoplay` is true, playback is started after the resource is\nloaded.\n\nIf `positionMs` is supplied, node-mp3stream attempts to seek after\nloading.\n",
+        "description": "Loads a JSMusicDB library track on the selected remote playback\ntarget.\n\nnode-mp3stream creates an opaque temporary media capability for the\nrenderer and supplies that URL to the renderer.\n\nThe client's JWT is never exposed to the renderer.\n\nIf `autoplay` is true, playback is started after the resource is\nloaded.\n\nIf `positionMs` is supplied, node-mp3stream attempts to seek after\nloading. With a `segment` in the source, `positionMs` counts from\nthe segment's start.\n\nA source with a `segment` is a cue sheet track: node-mp3stream\nseeks to its start, and at its end stops the device and sends\n`playback.ended`, within about a second.\n\n`next` holds up to 3 tracks to play after this one. When a track\nends, node-mp3stream sends `playback.ended` for it, loads the next\none itself and sends `playback.state` with that one's `trackId`.\n`PUT /api/playback/targets/{targetId}/next` replaces them.\n\nA track in a format the target does not play (its `formats`) is\nrefused with `415 UNSUPPORTED_MEDIA` before it is sent.\n",
         "security": [
           {
             "BearerJwt": []
@@ -1264,6 +1264,114 @@
           },
           "504": {
             "$ref": "#/components/responses/PlaybackTimeout"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/next": {
+      "put": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "setPlaybackTargetNext",
+        "summary": "Replace the upcoming tracks",
+        "description": "Replaces the tracks the target plays after the current one, as\n`next` of `PUT /api/playback/targets/{targetId}/media` sets them:\nwhen the queue changes, such as after shuffling or when a track is\nadded or removed. An empty list lets the target stop after the\ncurrent track.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackNextRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Upcoming tracks replaced."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PlaybackConflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/PlaybackUnsupportedMedia"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/log": {
+      "get": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "getPlaybackTargetLog",
+        "summary": "Get what a target played",
+        "description": "The tracks the target played, oldest first: each with the time it\nstarted and how long it played, so a client that was away can\nscrobble the plays that count.\n\nThe log is kept in memory for 24 hours. It is empty after the\nserver restarts.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Only plays that started after this time. Without it, the whole\nlog.\n",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-12-22T19:30:00.000Z"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plays since that time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackLog"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
           }
         }
       }
@@ -2248,7 +2356,7 @@
         "name": "targetId",
         "in": "path",
         "required": true,
-        "description": "Stable remote playback target identifier.\n\nDLNA target IDs are derived from the UPnP UDN/UUID rather than\nan IP address.\n",
+        "description": "Stable remote playback target identifier.\n\nDLNA target IDs are derived from the UPnP UDN/UUID rather than\nan IP address: `dlna:<UDN>`. Cast target IDs are `cast:<id>`, with\nthe `id` from the device's mDNS TXT record.\n",
         "schema": {
           "type": "string",
           "minLength": 1,
@@ -2457,12 +2565,14 @@
       "PlaybackTargetType": {
         "type": "string",
         "enum": [
-          "dlna"
+          "dlna",
+          "cast"
         ]
       },
       "PlaybackCapabilities": {
         "type": "object",
         "additionalProperties": false,
+        "description": "What the target can do. A Cast device whose volume is fixed, such as\na TV that leaves the volume to its own remote, has `volume` and\n`mute` false.\n",
         "required": [
           "play",
           "pause",
@@ -2527,6 +2637,20 @@
           },
           "capabilities": {
             "$ref": "#/components/schemas/PlaybackCapabilities"
+          },
+          "formats": {
+            "type": "array",
+            "description": "The MIME types the target plays: for DLNA from\n`ConnectionManager.GetProtocolInfo`, for Cast a fixed list.\nLeft out when the target does not say.\n",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "audio/mpeg",
+              "audio/mp4",
+              "audio/flac",
+              "audio/ogg",
+              "audio/wav"
+            ]
           }
         }
       },
@@ -2561,6 +2685,11 @@
           "mediaId": {
             "type": "string",
             "example": "c69f5811"
+          },
+          "trackId": {
+            "type": "string",
+            "description": "The `metadata.id` of the track that plays, so a client that was\naway knows which track it is.\n",
+            "example": "9f3c2a7b1d4e6f80"
           },
           "positionMs": {
             "type": "integer",
@@ -2606,6 +2735,108 @@
             "maxLength": 4096,
             "description": "Path to the media file relative to MUSICPATH.\n",
             "example": "/The Gathering/Souvenirs/06 - Heroes for Ghosts.flac"
+          },
+          "segment": {
+            "$ref": "#/components/schemas/PlaybackSegment"
+          }
+        }
+      },
+      "PlaybackSegment": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The part of the file that is the track: a track of a cue sheet.\nWithout `endMs`, until the end of the file.\n",
+        "required": [
+          "startMs"
+        ],
+        "properties": {
+          "startMs": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 1263000
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 1519000
+          }
+        }
+      },
+      "PlaybackQueueItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "metadata"
+        ],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/LibraryPlaybackSource"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/PlaybackMediaMetadata"
+          }
+        }
+      },
+      "PlaybackNextRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "next"
+        ],
+        "properties": {
+          "next": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/PlaybackQueueItem"
+            }
+          }
+        }
+      },
+      "PlaybackLogEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "trackId",
+          "startedAt",
+          "playedMs"
+        ],
+        "properties": {
+          "trackId": {
+            "type": "string",
+            "description": "The `metadata.id` the track was loaded with.\n",
+            "example": "9f3c2a7b1d4e6f80"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-22T19:31:04.000Z"
+          },
+          "playedMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How long it played, not counting pauses.\n",
+            "example": 241000
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 256000
+          }
+        }
+      },
+      "PlaybackLog": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "entries"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaybackLogEntry"
+            }
           }
         }
       },
@@ -2678,6 +2909,14 @@
             "type": "integer",
             "minimum": 0,
             "default": 0
+          },
+          "next": {
+            "type": "array",
+            "maxItems": 3,
+            "description": "The tracks to play after this one, in order.\n",
+            "items": {
+              "$ref": "#/components/schemas/PlaybackQueueItem"
+            }
           }
         },
         "examples": [
@@ -2777,6 +3016,7 @@
           "MEDIA_NOT_REACHABLE",
           "INVALID_POSITION",
           "UPNP_ERROR",
+          "CAST_ERROR",
           "COMMAND_TIMEOUT",
           "AUTHENTICATION_REQUIRED",
           "INTERNAL_ERROR"
@@ -2856,6 +3096,10 @@
           "mediaId": {
             "type": "string"
           },
+          "trackId": {
+            "type": "string",
+            "description": "The `metadata.id` of the track, also of one the server loaded\nfrom the upcoming tracks.\n"
+          },
           "positionMs": {
             "type": "integer",
             "minimum": 0
@@ -2921,6 +3165,10 @@
         "properties": {
           "mediaId": {
             "type": "string"
+          },
+          "trackId": {
+            "type": "string",
+            "description": "The `metadata.id` of the track that ended.\n"
           }
         }
       },

@@ -25,6 +25,8 @@ export const operationImplementations = {
   seekPlaybackTarget: "seekPlaybackTarget",
   setPlaybackTargetVolume: "setPlaybackTargetVolume",
   getPlaybackTargetState: "getPlaybackTargetState",
+  setPlaybackTargetNext: "setPlaybackTargetNext",
+  getPlaybackTargetLog: "getPlaybackTargetLog",
   listPlugins: "listPlugins",
   installPlugin: "installPlugin",
   setPluginEnabled: "setPluginEnabled",

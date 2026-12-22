@@ -1,0 +1,74 @@
+// What a session needs of a device, whatever protocol it speaks: DLNA now,
+// Cast next to it.
+import type { components } from "../../generated/openapi/schema.d.ts";
+
+export type Transport = components["schemas"]["PlaybackTransportState"];
+export type Capabilities = components["schemas"]["PlaybackCapabilities"];
+
+export interface RendererMedia {
+  url: string;
+  mimeType: string;
+  title: string;
+  artist?: string;
+  album?: string;
+  durationMs?: number;
+}
+
+export interface RendererStatus {
+  transport: Transport;
+  /** In the file, not in a segment. */
+  positionMs?: number;
+  durationMs?: number;
+}
+
+export interface RendererVolume {
+  volume?: number;
+  muted?: boolean;
+}
+
+export interface Renderer {
+  readonly capabilities: Capabilities;
+  /** The MIME types it plays; undefined when it does not say. */
+  formats(): Promise<string[] | undefined>;
+  load(media: RendererMedia): Promise<void>;
+  play(): Promise<void>;
+  pause(): Promise<void>;
+  stop(): Promise<void>;
+  /** To a position in the file, in ms. */
+  seek(positionMs: number): Promise<void>;
+  /** 0 to 1. */
+  setVolume(volume: number): Promise<void>;
+  setMute(muted: boolean): Promise<void>;
+  status(): Promise<RendererStatus>;
+  volume(): Promise<RendererVolume>;
+}
+
+/** The same type under the names devices use for it. */
+export function normalizeMimeType(type: string): string {
+  const base = type.split(";")[0]?.trim().toLowerCase() ?? "";
+  switch (base) {
+    case "audio/x-flac": return "audio/flac";
+    case "audio/mp3":
+    case "audio/x-mp3":
+    case "audio/mpeg3": return "audio/mpeg";
+    case "audio/x-wav":
+    case "audio/wave":
+    case "audio/l16": return "audio/wav";
+    case "audio/x-m4a":
+    case "audio/m4a":
+    case "audio/aac":
+    case "audio/x-aac": return "audio/mp4";
+    case "audio/x-ogg":
+    case "application/ogg": return "audio/ogg";
+    default: return base;
+  }
+}
+
+/** Whether a device with these formats plays this type; yes when it does not say. */
+export function playsType(formats: string[] | undefined, mimeType: string): boolean {
+  if (!formats || formats.length === 0 || formats.includes("*")) return true;
+  const wanted = normalizeMimeType(mimeType);
+  // Opus is in an Ogg container: a device that plays one of them is asked to try
+  if (wanted === "audio/opus") return formats.some((format) => ["audio/opus", "audio/ogg"].includes(normalizeMimeType(format)));
+  return formats.some((format) => normalizeMimeType(format) === wanted);
+}

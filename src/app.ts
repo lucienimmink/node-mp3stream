@@ -27,7 +27,7 @@ import { canManagePlugins, canUpload, checkUser, migrateUsers } from "./modules/
 import createLogger, { localOnly } from "./modules/logger.ts";
 import { forwardReport, maxReportBytes, reportTooSoon, type TelemetryReport } from "./modules/clientReports.ts";
 import { startTelemetry, stopTelemetry, telemetryEnabled } from "./modules/telemetry.ts";
-import { createMediaResource, consumeMediaToken, readFileRange } from "./modules/mediaTokens.ts";
+import { createMediaResource, consumeMediaToken, mimeTypeOf, readFileRange, rendererBaseUrl } from "./modules/mediaTokens.ts";
 import { publishSse, registerSseClient, writeSse } from "./modules/sseClients.ts";
 import {
   getLibraryScanProgress,
@@ -48,6 +48,9 @@ import {
 import { forLog } from "./modules/requestPath.ts";
 import { ACCEPTED_TYPES, getUploadStore, UploadError, type UploadFileRequest } from "./modules/uploads.ts";
 import { WRITABLE_TAG_TYPES } from "./modules/tags.ts";
+import { PlaybackError } from "./modules/playback/errors.ts";
+import { getPlaybackService, remotePlaybackEnabled } from "./modules/playback/service.ts";
+import type { LoadRequest, QueueItem } from "./modules/playback/session.ts";
 
 export const app = new Hono();
 const logger = createLogger("app");
@@ -159,13 +162,15 @@ app.post(
   async (c) => {
     const body = await c.req.json<{ path: string; purpose: "browser" | "renderer"; targetId?: string }>();
     try {
-      const resource = await createMediaResource(body.path);
+      const resource = await createMediaResource(body.path, body.purpose);
       trace.getActiveSpan()?.setAttribute("media.id", resource.id);
       const protocol = process.env.USESSL === "true" ? "https" : "http";
       const host = c.req.header("host") || `localhost:${process.env.PORT || 16882}`;
+      // a device on the network can't use the Host the browser came through
+      const base = body.purpose === "renderer" ? rendererBaseUrl() : `${protocol}://${host}`;
       return c.json({
         mediaId: resource.id,
-        url: `${protocol}://${host}/api/media/${resource.token}`,
+        url: `${base}/api/media/${resource.token}`,
         expiresAt: resource.expiresAt.toISOString(),
       }, 201);
     } catch (error) {
@@ -196,7 +201,7 @@ app.get("/api/media/:token", async (c) => {
     const range = await readFileRange(resource.filePath, c.req.header("range"));
     const stream = fs.createReadStream(resource.filePath, { start: range.start, end: range.end });
     followMediaStream(c, stream, resource.id);
-    const mime = getMimeType(resource.filePath);
+    const mime = mimeTypeOf(resource.filePath);
     const headers = new Headers({ "Content-Type": mime, "Accept-Ranges": "bytes", "Content-Length": String(range.end - range.start + 1) });
     if (range.status === 206) headers.set("Content-Range", `bytes ${range.start}-${range.end}/${range.size}`);
     return c.body(Readable.toWeb(stream) as ReadableStream, range.status, Object.fromEntries(headers));
@@ -228,17 +233,6 @@ function followMediaStream(c: Context, stream: fs.ReadStream, mediaId: string): 
 function errorName(error: unknown): string {
   if (!(error instanceof Error)) return "unknown error";
   return "code" in error && typeof error.code === "string" ? error.code : error.name;
-}
-
-function getMimeType(filePath: string): string {
-  switch (path.extname(filePath).toLowerCase()) {
-    case ".flac": return "audio/flac";
-    case ".m4a": return "audio/mp4";
-    case ".wav": return "audio/wav";
-    case ".ogg": return "audio/ogg";
-    case ".opus": return "audio/opus";
-    default: return "audio/mpeg";
-  }
 }
 
 app.get("/api/telemetry", protectedRoute((c) => {
@@ -385,20 +379,90 @@ function safeProxyHost(remote: string): string {
   }
 }
 
-const playbackStub = () => async (c: Context) => c.json({ error: { code: "UNSUPPORTED_OPERATION", message: "DLNA playback is not implemented" } }, 501);
-app.get("/api/playback/targets", protectedRoute(playbackStub()));
-app.post("/api/playback/discover", protectedRoute(playbackStub()));
-app.put("/api/playback/targets/:targetId/media", protectedRoute(playbackStub()));
-app.post("/api/playback/targets/:targetId/play", protectedRoute(playbackStub()));
-app.post("/api/playback/targets/:targetId/pause", protectedRoute(playbackStub()));
-app.post("/api/playback/targets/:targetId/stop", protectedRoute(playbackStub()));
-app.put("/api/playback/targets/:targetId/position", protectedRoute(playbackStub()));
-app.put("/api/playback/targets/:targetId/volume", protectedRoute(playbackStub()));
-app.get("/api/playback/targets/:targetId/state", protectedRoute(playbackStub()));
+// --- remote playback -------------------------------------------------------
 
 const authenticated = async (c: Context, next: () => Promise<void>) => {
   await bearerAuth(c, next);
 };
+
+const playbackDisabled = (c: Context) =>
+  c.json({ error: { code: "UNSUPPORTED_OPERATION", message: "Remote playback is turned off on this server" } }, 501);
+
+/** A playback route: 501 when remote playback is off; a PlaybackError as the API's error. */
+const playbackRoute = (handler: (c: Context, targetId: string) => Response | Promise<Response>) =>
+  async (c: Context) => {
+    if (!remotePlaybackEnabled()) return playbackDisabled(c);
+    const targetId = c.req.param("targetId") ?? "";
+    try {
+      return await handler(c, targetId);
+    } catch (error) {
+      if (error instanceof PlaybackError) {
+        const body = { error: { code: error.code, message: error.message, ...(targetId && { targetId }) } };
+        return c.json(body, error.status as 400 | 404 | 409 | 415 | 422 | 504);
+      }
+      logger.error(`Playback on ${forLog(targetId)} failed: ${error instanceof Error ? error.message : String(error)}`);
+      return c.json({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } }, 500);
+    }
+  };
+
+app.get("/api/playback/targets", authenticated, playbackRoute((c) =>
+  c.json({ targets: getPlaybackService().list() }, 200)));
+
+app.post("/api/playback/discover", authenticated, playbackRoute((c) => {
+  void getPlaybackService().discover();
+  return c.body(null, 202);
+}));
+
+app.put("/api/playback/targets/:targetId/media", authenticated, validateJsonBody("loadPlaybackMedia"), playbackRoute(async (c, targetId) => {
+  const request = await c.req.json<LoadRequest>();
+  return c.json(await getPlaybackService().session(targetId).load(request), 200);
+}));
+
+app.put("/api/playback/targets/:targetId/next", authenticated, validateJsonBody("setPlaybackTargetNext"), playbackRoute(async (c, targetId) => {
+  const { next } = await c.req.json<{ next: QueueItem[] }>();
+  getPlaybackService().session(targetId).setNext(next);
+  return c.body(null, 204);
+}));
+
+app.post("/api/playback/targets/:targetId/play", authenticated, playbackRoute(async (c, targetId) => {
+  await getPlaybackService().session(targetId).play();
+  return c.body(null, 204);
+}));
+
+app.post("/api/playback/targets/:targetId/pause", authenticated, playbackRoute(async (c, targetId) => {
+  await getPlaybackService().session(targetId).pause();
+  return c.body(null, 204);
+}));
+
+app.post("/api/playback/targets/:targetId/stop", authenticated, playbackRoute(async (c, targetId) => {
+  await getPlaybackService().session(targetId).stop();
+  return c.body(null, 204);
+}));
+
+app.put("/api/playback/targets/:targetId/position", authenticated, validateJsonBody("seekPlaybackTarget"), playbackRoute(async (c, targetId) => {
+  const { positionMs } = await c.req.json<{ positionMs: number }>();
+  await getPlaybackService().session(targetId).seek(positionMs);
+  return c.body(null, 204);
+}));
+
+app.put("/api/playback/targets/:targetId/volume", authenticated, validateJsonBody("setPlaybackTargetVolume"), playbackRoute(async (c, targetId) => {
+  const change = await c.req.json<{ volume?: number; muted?: boolean }>();
+  await getPlaybackService().session(targetId).setVolume(change);
+  return c.body(null, 204);
+}));
+
+app.get("/api/playback/targets/:targetId/state", authenticated, playbackRoute(async (c, targetId) =>
+  c.json(await getPlaybackService().knownSession(targetId).refresh(), 200)));
+
+app.get("/api/playback/targets/:targetId/log", authenticated, playbackRoute((c, targetId) => {
+  const since = c.req.query("since");
+  const time = since === undefined ? undefined : new Date(since);
+  if (time && Number.isNaN(time.getTime())) {
+    return c.json({ error: { code: "INVALID_REQUEST", message: "since must be a date-time" } }, 400);
+  }
+  return c.json({ entries: getPlaybackService().knownSession(targetId).log(time) }, 200);
+}));
+
 const pluginNotFound = (c: Context) =>
   c.json({ error: { code: "PLUGIN_NOT_FOUND", message: "Plugin was not found." } }, 404);
 const pluginInvalid = (c: Context, problems: string[]) =>
@@ -681,6 +745,7 @@ export const startup = () => {
   void cleanUploads();
   setInterval(cleanUploads, 60 * 60 * 1000).unref();
   removeStaleCollection();
+  if (remotePlaybackEnabled()) getPlaybackService().start();
   resumeLibraryScan().catch((error: unknown) =>
     logger.error(`Unable to finish the stopped scan: ${error instanceof Error ? error.message : String(error)}`)
   );
