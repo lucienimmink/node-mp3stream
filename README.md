@@ -130,6 +130,12 @@ The network has to let the devices in:
 Cast devices whose volume is fixed, such as a TV streamer, report no volume
 control; their volume is the TV's.
 
+The JSMusicDB app can also be played on from another JSMusicDB app signed in
+to the same account, so a phone can be the remote for the app on a
+computer. The app that plays fetches the music itself, at the address it uses
+for the server, so this needs no firewall rule, no `RENDERER_BASE_URL` and
+no `--network host`. Only that account sees and controls it.
+
 ## About SSL
 
 In `config.json` you can point to the certificate and the key used for SSL. Please update the paths manually. Most likely these files can only be read by the root user, if so restart the app as root.

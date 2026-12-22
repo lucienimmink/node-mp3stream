@@ -18,6 +18,10 @@ export interface RendererMedia {
   segment?: { startMs: number; endMs?: number | undefined };
   /** The track after it, for the device's screen. */
   next?: NextTrack | undefined;
+  /** The track's `metadata.id`: a JSMusicDB window plays it from its collection. */
+  trackId?: string;
+  /** The `metadata.id` of the upcoming tracks. */
+  nextTrackIds?: string[];
 }
 
 /** The upcoming track, as a device with a screen shows it. */
@@ -43,6 +47,11 @@ export interface Renderer {
   /** The MIME types it plays; undefined when it does not say. */
   formats(): Promise<string[] | undefined>;
   load(media: RendererMedia): Promise<void>;
+  /**
+   * Loads, goes to the position in the file and plays when asked, in one
+   * go: for a renderer that does that better than load, play and seek in turn.
+   */
+  start?(media: RendererMedia, positionMs: number, autoplay: boolean): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   stop(): Promise<void>;

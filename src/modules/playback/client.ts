@@ -1,0 +1,159 @@
+// Another JSMusicDB window as a renderer: its commands go to that window over
+// its event stream, and the window answers and reports its state over HTTP.
+import type { components } from "../../generated/openapi/schema.d.ts";
+import { PlaybackError } from "./errors.ts";
+import type { Capabilities, Renderer, RendererMedia, RendererStatus, RendererVolume } from "./renderer.ts";
+
+type Schemas = components["schemas"];
+export type ClientReport = Schemas["PlaybackClientReport"];
+export type ClientCommand = Schemas["PlaybackCommandEventData"];
+
+/** How long a window has to answer a command. */
+const ANSWER_MS = 5000;
+
+export interface ClientRendererOptions {
+  /** Sends a command to the window; false when it has no event stream open. */
+  send: (command: ClientCommand) => boolean;
+  formats?: string[] | undefined;
+  answerMs?: number;
+  now?: () => number;
+}
+
+interface Pending {
+  resolve: () => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+export class ClientRenderer implements Renderer {
+  readonly capabilities: Capabilities = { play: true, pause: true, stop: true, seek: true, volume: false, mute: false };
+  readonly #options: ClientRendererOptions;
+  readonly #now: () => number;
+  readonly #pending = new Map<string, Pending>();
+  #nextRequest = 0;
+  #formats: string[] | undefined;
+  /** The window's last report, and when it came. */
+  #state: ClientReport["state"] = { transport: "idle" };
+  #reportedAt = 0;
+  /** Where the track starts in the file: the window counts in the track. */
+  #startMs = 0;
+  /** The name of the window that sent the last command, for the pill. */
+  controller: string | undefined;
+
+  constructor(options: ClientRendererOptions) {
+    this.#options = options;
+    this.#now = options.now ?? Date.now;
+    this.#formats = options.formats;
+  }
+
+  setFormats(formats: string[] | undefined): void {
+    this.#formats = formats;
+  }
+
+  async formats(): Promise<string[] | undefined> {
+    return this.#formats;
+  }
+
+  async load(media: RendererMedia): Promise<void> {
+    await this.start(media, media.segment?.startMs ?? 0, false);
+  }
+
+  async start(media: RendererMedia, positionMs: number, autoplay: boolean): Promise<void> {
+    if (media.trackId === undefined) throw new PlaybackError("UNSUPPORTED_MEDIA", "A JSMusicDB window plays tracks of the collection only.");
+    this.#startMs = media.segment?.startMs ?? 0;
+    await this.#command({
+      type: "load",
+      mediaPath: media.url,
+      trackId: media.trackId,
+      ...(media.segment !== undefined && {
+        segment: { startMs: media.segment.startMs, ...(media.segment.endMs !== undefined && { endMs: media.segment.endMs }) },
+      }),
+      ...(media.nextTrackIds !== undefined && media.nextTrackIds.length > 0 && { next: media.nextTrackIds.slice(0, 3) }),
+      positionMs: Math.max(0, positionMs - this.#startMs),
+      autoplay,
+    });
+  }
+
+  play(): Promise<void> {
+    return this.#command({ type: "play" });
+  }
+
+  pause(): Promise<void> {
+    return this.#command({ type: "pause" });
+  }
+
+  stop(): Promise<void> {
+    return this.#command({ type: "stop" });
+  }
+
+  seek(positionMs: number): Promise<void> {
+    return this.#command({ type: "seek", positionMs: Math.max(0, positionMs - this.#startMs) });
+  }
+
+  async setVolume(): Promise<void> {
+    throw new PlaybackError("UNSUPPORTED_OPERATION", "A JSMusicDB window keeps its own volume.");
+  }
+
+  async setMute(): Promise<void> {
+    throw new PlaybackError("UNSUPPORTED_OPERATION", "A JSMusicDB window keeps its own volume.");
+  }
+
+  /** The last report, with the position moved on by the time since while it plays. */
+  async status(): Promise<RendererStatus> {
+    const { transport, positionMs, durationMs } = this.#state;
+    const since = transport === "playing" ? this.#now() - this.#reportedAt : 0;
+    const moved = positionMs === undefined ? undefined : Math.min(positionMs + since, durationMs ?? Infinity);
+    return {
+      transport,
+      ...(moved !== undefined && { positionMs: this.#startMs + moved }),
+      ...(durationMs !== undefined && { durationMs: this.#startMs + durationMs }),
+    };
+  }
+
+  async volume(): Promise<RendererVolume> {
+    return {};
+  }
+
+  /** A report from the window: its state, and the answer to a command when it has a requestId. */
+  report(report: ClientReport): void {
+    this.#state = { ...report.state };
+    this.#reportedAt = this.#now();
+    if (report.requestId === undefined) return;
+    const pending = this.#pending.get(report.requestId);
+    if (!pending) return;
+    this.#pending.delete(report.requestId);
+    clearTimeout(pending.timer);
+    if (report.error) pending.reject(new PlaybackError(report.error.code, report.error.message));
+    else pending.resolve();
+  }
+
+  /** The window is gone: commands that wait fail. */
+  dispose(): void {
+    for (const pending of this.#pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new PlaybackError("TARGET_UNAVAILABLE", "The JSMusicDB window is gone."));
+    }
+    this.#pending.clear();
+  }
+
+  #command(command: Omit<ClientCommand, "requestId" | "from">): Promise<void> {
+    const requestId = `r${++this.#nextRequest}`;
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#pending.delete(requestId);
+        reject(new PlaybackError("COMMAND_TIMEOUT", "The JSMusicDB window did not answer."));
+      }, this.#options.answerMs ?? ANSWER_MS);
+      timer.unref();
+      this.#pending.set(requestId, { resolve, reject, timer });
+      const sent = this.#options.send({
+        ...command,
+        requestId,
+        ...(this.controller !== undefined && { from: this.controller }),
+      });
+      if (sent) return;
+      clearTimeout(timer);
+      this.#pending.delete(requestId);
+      reject(new PlaybackError("TARGET_UNAVAILABLE", "The JSMusicDB window is not connected."));
+    });
+  }
+}

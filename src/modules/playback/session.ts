@@ -97,7 +97,7 @@ export class PlaybackSession {
   async load(request: LoadRequest): Promise<LoadResponse> {
     const next = request.next ?? [];
     this.#checkFormats([request, ...next]);
-    await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true, next[0]);
+    await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true, next);
     this.#next = [...next];
     return { targetId: this.#options.targetId, mediaId: this.#current?.mediaId ?? "", state: this.#state.transport };
   }
@@ -156,6 +156,19 @@ export class PlaybackSession {
     return this.state();
   }
 
+  /**
+   * The device took the music over, as a JSMusicDB window does with its ×:
+   * the session ends without stopping it, and says why.
+   */
+  end(reason: "TAKEN_OVER"): void {
+    this.#stopPolling();
+    this.#finishCurrent();
+    this.#current = undefined;
+    this.#next = [];
+    this.#setState({ transport: "stopped" }, false);
+    this.#options.publish("playback.state", { transport: "stopped", reason });
+  }
+
   dispose(): void {
     this.#stopPolling();
     this.#finishCurrent();
@@ -173,7 +186,7 @@ export class PlaybackSession {
     }
   }
 
-  async #start(item: QueueItem, positionMs: number, autoplay: boolean, upcoming: QueueItem | undefined): Promise<void> {
+  async #start(item: QueueItem, positionMs: number, autoplay: boolean, upcoming: QueueItem[]): Promise<void> {
     let media: { id: string; token: string };
     try {
       media = await this.#options.createMedia(item.source.path);
@@ -191,7 +204,7 @@ export class PlaybackSession {
     const renderer = this.#renderer;
     // the art is a nicety: without it the track plays all the same
     const artUrl = await this.#options.artUrl?.(item.metadata).catch(() => undefined);
-    await renderer.load({
+    const rendererMedia = {
       url: this.#options.mediaUrl(media.token),
       mimeType: item.metadata.mimeType ?? this.#options.mimeTypeOf(item.source.path),
       title: item.metadata.title,
@@ -200,17 +213,24 @@ export class PlaybackSession {
       ...(item.metadata.durationMs !== undefined && { durationMs: item.metadata.durationMs }),
       ...(artUrl !== undefined && { artUrl }),
       ...(item.source.segment !== undefined && { segment: { startMs, endMs } }),
-      ...(upcoming !== undefined && { next: nextTrack(upcoming) }),
-    });
+      ...(upcoming[0] !== undefined && { next: nextTrack(upcoming[0]) }),
+      trackId: item.metadata.id,
+      nextTrackIds: upcoming.map((next) => next.metadata.id),
+    };
     const offset = startMs + positionMs;
-    if (autoplay) {
-      await renderer.play();
-      if (offset > 0) {
-        // many devices refuse a seek until they play: then it waits for that
-        await renderer.seek(offset).catch(() => (current.pendingSeekMs = offset));
+    if (renderer.start) {
+      await renderer.start(rendererMedia, offset, autoplay);
+    } else {
+      await renderer.load(rendererMedia);
+      if (autoplay) {
+        await renderer.play();
+        if (offset > 0) {
+          // many devices refuse a seek until they play: then it waits for that
+          await renderer.seek(offset).catch(() => (current.pendingSeekMs = offset));
+        }
+      } else if (offset > 0) {
+        current.pendingSeekMs = offset;
       }
-    } else if (offset > 0) {
-      current.pendingSeekMs = offset;
     }
     this.#setState({
       transport: autoplay ? "transitioning" : "stopped",
@@ -349,7 +369,7 @@ export class PlaybackSession {
       return;
     }
     try {
-      await this.#start(next, 0, true, this.#next[0]);
+      await this.#start(next, 0, true, this.#next);
     } catch (error) {
       const code = error instanceof PlaybackError ? error.code : "INTERNAL_ERROR";
       const message = error instanceof Error ? error.message : String(error);

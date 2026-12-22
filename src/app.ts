@@ -51,6 +51,8 @@ import { WRITABLE_TAG_TYPES } from "./modules/tags.ts";
 import { PlaybackError } from "./modules/playback/errors.ts";
 import { getPlaybackService, remotePlaybackEnabled } from "./modules/playback/service.ts";
 import type { LoadRequest, QueueItem } from "./modules/playback/session.ts";
+import type { ClientReport } from "./modules/playback/client.ts";
+import type { ClientRegistration } from "./modules/playback/service.ts";
 
 export const app = new Hono();
 const logger = createLogger("app");
@@ -267,9 +269,16 @@ app.post(
   }
 );
 
+/** A JSMusicDB window's client id, as the spec allows it; undefined otherwise. */
+const clientIdOf = (value: string | undefined): string | undefined =>
+  value !== undefined && /^[A-Za-z0-9_-]{8,64}$/.test(value) ? value : undefined;
+
 app.get("/stream", protectedRoute(async (c) => {
+  const clientId = clientIdOf(c.req.query("clientId"));
+  const account = accountName(c);
   const response = streamSSE(c, async (stream) => {
-    const unregister = registerSseClient(stream, accountName(c));
+    const unregister = registerSseClient(stream, account, clientId);
+    if (clientId !== undefined && remotePlaybackEnabled()) getPlaybackService().clientStreamOpened(account, clientId);
     const keepAlive = setInterval(() => {
       void stream.write(": keep-alive\n\n");
     }, 15_000);
@@ -280,6 +289,7 @@ app.get("/stream", protectedRoute(async (c) => {
     } finally {
       clearInterval(keepAlive);
       unregister();
+      if (clientId !== undefined && remotePlaybackEnabled()) getPlaybackService().clientStreamClosed(account, clientId);
     }
   });
   const headers = new Headers(response.headers);
@@ -405,8 +415,45 @@ const playbackRoute = (handler: (c: Context, targetId: string) => Response | Pro
     }
   };
 
+/** The name of the window that sends a call, from X-Client-Name. */
+function clientName(c: Context): string | undefined {
+  const header = c.req.header("x-client-name");
+  if (!header) return undefined;
+  try {
+    return decodeURIComponent(header).slice(0, 200) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The session of a target this account controls, told which window controls it. */
+const control = (c: Context, targetId: string) => getPlaybackService().session(targetId, accountName(c), clientName(c));
+
 app.get("/api/playback/targets", authenticated, playbackRoute((c) =>
-  c.json({ targets: getPlaybackService().list() }, 200)));
+  c.json({ targets: getPlaybackService().list(accountName(c)) }, 200)));
+
+/** A playback route for a window's client id: 400 for one the spec doesn't allow. */
+const clientRoute = (handler: (c: Context, clientId: string) => Response | Promise<Response>) =>
+  playbackRoute((c) => {
+    const clientId = clientIdOf(c.req.param("clientId"));
+    if (clientId === undefined) return c.json({ error: { code: "INVALID_REQUEST", message: "Invalid client id" } }, 400);
+    return handler(c, clientId);
+  });
+
+app.put("/api/playback/clients/:clientId", authenticated, validateJsonBody("registerPlaybackClient"), clientRoute(async (c, clientId) => {
+  await getPlaybackService().registerClient(accountName(c), clientId, await c.req.json<ClientRegistration>());
+  return c.body(null, 204);
+}));
+
+app.delete("/api/playback/clients/:clientId", authenticated, clientRoute((c, clientId) => {
+  getPlaybackService().unregisterClient(accountName(c), clientId);
+  return c.body(null, 204);
+}));
+
+app.post("/api/playback/clients/:clientId/reports", authenticated, validateJsonBody("reportPlaybackClient"), clientRoute(async (c, clientId) => {
+  getPlaybackService().reportClient(accountName(c), clientId, await c.req.json<ClientReport>());
+  return c.body(null, 204);
+}));
 
 app.post("/api/playback/discover", authenticated, playbackRoute((c) => {
   void getPlaybackService().discover();
@@ -415,44 +462,44 @@ app.post("/api/playback/discover", authenticated, playbackRoute((c) => {
 
 app.put("/api/playback/targets/:targetId/media", authenticated, validateJsonBody("loadPlaybackMedia"), playbackRoute(async (c, targetId) => {
   const request = await c.req.json<LoadRequest>();
-  return c.json(await getPlaybackService().session(targetId).load(request), 200);
+  return c.json(await control(c, targetId).load(request), 200);
 }));
 
 app.put("/api/playback/targets/:targetId/next", authenticated, validateJsonBody("setPlaybackTargetNext"), playbackRoute(async (c, targetId) => {
   const { next } = await c.req.json<{ next: QueueItem[] }>();
-  getPlaybackService().session(targetId).setNext(next);
+  control(c, targetId).setNext(next);
   return c.body(null, 204);
 }));
 
 app.post("/api/playback/targets/:targetId/play", authenticated, playbackRoute(async (c, targetId) => {
-  await getPlaybackService().session(targetId).play();
+  await control(c, targetId).play();
   return c.body(null, 204);
 }));
 
 app.post("/api/playback/targets/:targetId/pause", authenticated, playbackRoute(async (c, targetId) => {
-  await getPlaybackService().session(targetId).pause();
+  await control(c, targetId).pause();
   return c.body(null, 204);
 }));
 
 app.post("/api/playback/targets/:targetId/stop", authenticated, playbackRoute(async (c, targetId) => {
-  await getPlaybackService().session(targetId).stop();
+  await control(c, targetId).stop();
   return c.body(null, 204);
 }));
 
 app.put("/api/playback/targets/:targetId/position", authenticated, validateJsonBody("seekPlaybackTarget"), playbackRoute(async (c, targetId) => {
   const { positionMs } = await c.req.json<{ positionMs: number }>();
-  await getPlaybackService().session(targetId).seek(positionMs);
+  await control(c, targetId).seek(positionMs);
   return c.body(null, 204);
 }));
 
 app.put("/api/playback/targets/:targetId/volume", authenticated, validateJsonBody("setPlaybackTargetVolume"), playbackRoute(async (c, targetId) => {
   const change = await c.req.json<{ volume?: number; muted?: boolean }>();
-  await getPlaybackService().session(targetId).setVolume(change);
+  await control(c, targetId).setVolume(change);
   return c.body(null, 204);
 }));
 
 app.get("/api/playback/targets/:targetId/state", authenticated, playbackRoute(async (c, targetId) =>
-  c.json(await getPlaybackService().knownSession(targetId).refresh(), 200)));
+  c.json(await getPlaybackService().knownSession(targetId, accountName(c)).refresh(), 200)));
 
 app.get("/api/playback/targets/:targetId/log", authenticated, playbackRoute((c, targetId) => {
   const since = c.req.query("since");
@@ -460,7 +507,7 @@ app.get("/api/playback/targets/:targetId/log", authenticated, playbackRoute((c, 
   if (time && Number.isNaN(time.getTime())) {
     return c.json({ error: { code: "INVALID_REQUEST", message: "since must be a date-time" } }, 400);
   }
-  return c.json({ entries: getPlaybackService().knownSession(targetId).log(time) }, 200);
+  return c.json({ entries: getPlaybackService().knownSession(targetId, accountName(c)).log(time) }, 200);
 }));
 
 const pluginNotFound = (c: Context) =>

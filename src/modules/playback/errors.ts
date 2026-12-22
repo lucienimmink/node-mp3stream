@@ -16,6 +16,9 @@ const STATUS: Record<PlaybackErrorCode, number> = {
   CAST_ERROR: 409,
   COMMAND_TIMEOUT: 504,
   AUTHENTICATION_REQUIRED: 401,
+  // a JSMusicDB window: the browser won't start sound yet, or it took the music over
+  AUTOPLAY_BLOCKED: 409,
+  TAKEN_OVER: 409,
   INTERNAL_ERROR: 500,
 };
 

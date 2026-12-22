@@ -1,11 +1,13 @@
-// The playback targets on the network: found by discovery every few minutes,
-// each with its session. A target is a device in the house, not an account's.
+// The playback targets: the devices on the network, found by discovery every
+// few minutes, and the JSMusicDB windows that let themselves be played on.
+// Each has its session. A device is the house's; a window is its account's.
 import type { components } from "../../generated/openapi/schema.d.ts";
 import createLogger from "../logger.ts";
 import { findCachedArtwork } from "../artwork.ts";
 import { createMediaResource, mimeTypeOf, rendererBaseUrl, revokeMediaToken } from "../mediaTokens.ts";
-import { publishSse } from "../sseClients.ts";
+import { hasClientStream, publishSse, sendToClient } from "../sseClients.ts";
 import { CastRenderer } from "./cast.ts";
+import { ClientRenderer, type ClientReport } from "./client.ts";
 import { DlnaRenderer } from "./dlna.ts";
 import { PlaybackError } from "./errors.ts";
 import type { Renderer } from "./renderer.ts";
@@ -14,12 +16,15 @@ import { searchCast } from "./mdns.ts";
 import { fetchDeviceDescription, listenSsdp, searchSsdp, type SsdpAnnouncement } from "./ssdp.ts";
 
 export type PlaybackTarget = components["schemas"]["PlaybackTarget"];
+export type ClientRegistration = components["schemas"]["PlaybackClientRegistration"];
 
 const logger = createLogger("playback");
 const DISCOVERY_INTERVAL_MS = 5 * 60 * 1000;
 /** Missed rounds before a target is unavailable, and before it is removed. */
 const MISSED_UNAVAILABLE = 3;
 const MISSED_REMOVED = 6;
+/** How long a window stays a target after its last event stream closed: a reload, a short gap. */
+const CLIENT_GRACE_MS = 30_000;
 
 /** A device a discovery round found. */
 export interface Discovered {
@@ -36,6 +41,14 @@ interface Entry {
   renderer: Renderer;
   session: PlaybackSession;
   missed: number;
+  /** A JSMusicDB window: its renderer, and the account it belongs to. */
+  client?: { renderer: ClientRenderer; clientId: string; account: string | undefined; removal?: NodeJS.Timeout };
+}
+
+/** How the service reaches JSMusicDB windows: their event streams. */
+export interface ClientStreams {
+  has: (clientId: string, account: string | undefined) => boolean;
+  send: (clientId: string, account: string | undefined, event: string, data: object, targetId: string) => boolean;
 }
 
 export interface PlaybackServiceOptions {
@@ -47,7 +60,12 @@ export interface PlaybackServiceOptions {
    * to stop.
    */
   watch?: (changed: () => void) => () => void;
-  publish?: (event: string, data: object, targetId?: string) => void;
+  /** To every signed-in client, or with an account to that account's only. */
+  publish?: (event: string, data: object, targetId?: string, account?: string) => void;
+  clients?: ClientStreams;
+  clientGraceMs?: number;
+  /** How long a window has to answer a command. */
+  clientAnswerMs?: number;
   pollMs?: number;
 }
 
@@ -64,27 +82,146 @@ export class PlaybackService {
     this.#options = options;
   }
 
-  #publish(event: string, data: object, targetId?: string): void {
-    this.#options.publish?.(event, data, targetId);
+  #publish(event: string, data: object, targetId?: string, account?: string): void {
+    this.#options.publish?.(event, data, targetId, account);
   }
 
-  list(): PlaybackTarget[] {
-    return [...this.#entries.values()].map((entry) => structuredClone(entry.target));
+  /** About a target: a window's events go to its account only. */
+  #publishFor(entry: Entry, event: string, data: object): void {
+    if (entry.client) this.#publish(event, data, entry.target.id, entry.client.account ?? "");
+    else this.#publish(event, data, entry.target.id);
   }
 
-  /** The session of a target that can be controlled now. */
-  session(targetId: string): PlaybackSession {
+  /** The targets this account sees: every device, and its own windows. */
+  list(account?: string): PlaybackTarget[] {
+    return [...this.#entries.values()]
+      .filter((entry) => this.#sees(entry, account))
+      .map((entry) => structuredClone(entry.target));
+  }
+
+  #sees(entry: Entry, account: string | undefined): boolean {
+    return !entry.client || entry.client.account === account;
+  }
+
+  /** A target this account sees; another account's window is not found, as if it weren't there. */
+  #find(targetId: string, account: string | undefined): Entry {
     const entry = this.#entries.get(targetId);
-    if (!entry) throw new PlaybackError("TARGET_NOT_FOUND", "Playback target was not found.");
+    if (!entry || !this.#sees(entry, account)) throw new PlaybackError("TARGET_NOT_FOUND", "Playback target was not found.");
+    return entry;
+  }
+
+  /**
+   * The session of a target that can be controlled now. `clientName` is the
+   * name of the window that controls it, for a window that is controlled.
+   */
+  session(targetId: string, account?: string, clientName?: string): PlaybackSession {
+    const entry = this.#find(targetId, account);
     if (!entry.target.available) throw new PlaybackError("TARGET_UNAVAILABLE", "Playback target is currently unavailable.");
+    if (entry.client) entry.client.renderer.controller = clientName;
     return entry.session;
   }
 
   /** The session of a known target, also an unavailable one: for its state and its log. */
-  knownSession(targetId: string): PlaybackSession {
-    const entry = this.#entries.get(targetId);
-    if (!entry) throw new PlaybackError("TARGET_NOT_FOUND", "Playback target was not found.");
-    return entry.session;
+  knownSession(targetId: string, account?: string): PlaybackSession {
+    return this.#find(targetId, account).session;
+  }
+
+  /** A window lets itself be played on, or changed its name: it must have its event stream open. */
+  async registerClient(account: string | undefined, clientId: string, registration: ClientRegistration): Promise<void> {
+    if (!this.#options.clients?.has(clientId, account)) {
+      throw new PlaybackError("TARGET_UNAVAILABLE", "Open the event stream with this client id first.");
+    }
+    const id = clientTargetId(clientId);
+    const existing = this.#entries.get(id);
+    if (existing && existing.client?.account !== account) {
+      throw new PlaybackError("TARGET_UNAVAILABLE", "This client id is in use.");
+    }
+    const target: PlaybackTarget = {
+      id,
+      type: "jsmusicdb",
+      name: registration.name,
+      kind: registration.kind,
+      available: true,
+      capabilities: { play: true, pause: true, stop: true, seek: true, volume: false, mute: false },
+      ...(registration.formats !== undefined && { formats: [...registration.formats] }),
+    };
+    if (existing?.client) {
+      existing.client.renderer.setFormats(target.formats);
+      const changed = JSON.stringify(existing.target) !== JSON.stringify(target);
+      existing.target = target;
+      if (changed) this.#publishFor(existing, "playback.target-updated", { target: structuredClone(target) });
+      return;
+    }
+    const clients = this.#options.clients;
+    const renderer = new ClientRenderer({
+      send: (command) => clients.send(clientId, account, "playback.command", command, id),
+      formats: target.formats,
+      ...(this.#options.clientAnswerMs !== undefined && { answerMs: this.#options.clientAnswerMs }),
+    });
+    const entry: Entry = { target, renderer, missed: 0, session: undefined as unknown as PlaybackSession, client: { renderer, clientId, account } };
+    entry.session = new PlaybackSession({
+      targetId: id,
+      renderer: () => entry.renderer,
+      formats: () => entry.target.formats,
+      publish: (event, data) => this.#publishFor(entry, event, data),
+      createMedia: (path) => createMediaResource(path, "renderer"),
+      revokeMedia: revokeMediaToken,
+      // the window puts its own server address before it
+      mediaUrl: (token) => `/api/media/${token}`,
+      mimeTypeOf,
+      ...(this.#options.pollMs !== undefined && { pollMs: this.#options.pollMs }),
+    });
+    this.#entries.set(id, entry);
+    logger.info(`A JSMusicDB window lets itself be played on: ${registration.name} (${id})`);
+    this.#publishFor(entry, "playback.target-added", { target: structuredClone(target) });
+  }
+
+  /** A window no longer lets itself be played on. One that isn't there is no error. */
+  unregisterClient(account: string | undefined, clientId: string): void {
+    const entry = this.#entries.get(clientTargetId(clientId));
+    if (!entry?.client || entry.client.account !== account) return;
+    this.#removeClient(entry);
+  }
+
+  /** A window's answer to a command, or its state; TAKEN_OVER ends the session. */
+  reportClient(account: string | undefined, clientId: string, report: ClientReport): void {
+    const entry = this.#entries.get(clientTargetId(clientId));
+    if (!entry?.client || entry.client.account !== account) {
+      throw new PlaybackError("TARGET_NOT_FOUND", "Playback target was not found.");
+    }
+    entry.client.renderer.report(report);
+    if (report.error?.code === "TAKEN_OVER" && report.requestId === undefined) entry.session.end("TAKEN_OVER");
+  }
+
+  /** A window's event stream opened: it stays. */
+  clientStreamOpened(account: string | undefined, clientId: string): void {
+    const client = this.#entries.get(clientTargetId(clientId))?.client;
+    if (!client || client.account !== account || !client.removal) return;
+    clearTimeout(client.removal);
+    delete client.removal;
+  }
+
+  /** A window's event stream closed: it goes when it has none open again in time. */
+  clientStreamClosed(account: string | undefined, clientId: string): void {
+    const entry = this.#entries.get(clientTargetId(clientId));
+    const client = entry?.client;
+    if (!entry || !client || client.account !== account || client.removal) return;
+    if (this.#options.clients?.has(clientId, account)) return;
+    client.removal = setTimeout(() => {
+      delete client.removal;
+      if (this.#options.clients?.has(clientId, account)) return;
+      if (this.#entries.get(entry.target.id) === entry) this.#removeClient(entry);
+    }, this.#options.clientGraceMs ?? CLIENT_GRACE_MS);
+    client.removal.unref();
+  }
+
+  #removeClient(entry: Entry): void {
+    if (entry.client?.removal) clearTimeout(entry.client.removal);
+    entry.session.dispose();
+    entry.client?.renderer.dispose();
+    this.#entries.delete(entry.target.id);
+    logger.info(`A JSMusicDB window is no longer played on: ${entry.target.name} (${entry.target.id})`);
+    this.#publishFor(entry, "playback.target-removed", { targetId: entry.target.id });
   }
 
   /** Discovers now and every 5 minutes. */
@@ -101,7 +238,11 @@ export class PlaybackService {
     this.#timer = undefined;
     this.#unwatch?.();
     this.#unwatch = undefined;
-    for (const entry of this.#entries.values()) entry.session.dispose();
+    for (const entry of this.#entries.values()) {
+      if (entry.client?.removal) clearTimeout(entry.client.removal);
+      entry.session.dispose();
+      entry.client?.renderer.dispose();
+    }
   }
 
   /** A device came or went: a round now, or right after the one that runs. */
@@ -135,7 +276,8 @@ export class PlaybackService {
       await this.#upsert(device);
     }
     for (const [id, entry] of this.#entries) {
-      if (seen.has(id)) continue;
+      // a window isn't discovered: it registers
+      if (seen.has(id) || entry.client) continue;
       entry.missed++;
       if (entry.missed >= MISSED_REMOVED) {
         entry.session.dispose();
@@ -150,6 +292,7 @@ export class PlaybackService {
 
   async #upsert(device: Discovered): Promise<void> {
     const existing = this.#entries.get(device.id);
+    if (existing?.client) return;
     const formats = await device.renderer.formats().catch(() => undefined);
     const target: PlaybackTarget = {
       id: device.id,
@@ -193,6 +336,8 @@ export class PlaybackService {
     this.#publish("playback.target-added", { target: structuredClone(target) }, device.id);
   }
 }
+
+export const clientTargetId = (clientId: string): string => `jsmusicdb:${clientId}`;
 
 /**
  * The album's art in the artwork cache, at the address devices use: the
@@ -334,7 +479,11 @@ export function getPlaybackService(): PlaybackService {
   service ??= new PlaybackService({
     discover: discoverAll,
     watch: watchDlna,
-    publish: (event, data, targetId) => void publishSse(event, data, undefined, targetId),
+    publish: (event, data, targetId, account) => void publishSse(event, data, account, targetId),
+    clients: {
+      has: hasClientStream,
+      send: (clientId, account, event, data, targetId) => sendToClient(clientId, account, event, data, targetId),
+    },
   });
   return service;
 }
