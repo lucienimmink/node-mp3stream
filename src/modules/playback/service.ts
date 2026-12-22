@@ -4,10 +4,12 @@ import type { components } from "../../generated/openapi/schema.d.ts";
 import createLogger from "../logger.ts";
 import { createMediaResource, mimeTypeOf, rendererBaseUrl, revokeMediaToken } from "../mediaTokens.ts";
 import { publishSse } from "../sseClients.ts";
+import { CastRenderer } from "./cast.ts";
 import { DlnaRenderer } from "./dlna.ts";
 import { PlaybackError } from "./errors.ts";
 import type { Renderer } from "./renderer.ts";
 import { PlaybackSession } from "./session.ts";
+import { searchCast } from "./mdns.ts";
 import { fetchDeviceDescription, searchSsdp } from "./ssdp.ts";
 
 export type PlaybackTarget = components["schemas"]["PlaybackTarget"];
@@ -189,6 +191,44 @@ export async function discoverDlna(): Promise<Discovered[]> {
   return [...found.values()];
 }
 
+/**
+ * The Cast devices' renderers, by device id: a renderer keeps its connection
+ * to the device, so a round of discovery finds it again rather than anew.
+ */
+const castRenderers = new Map<string, CastRenderer>();
+
+/** The Cast devices on the network, by mDNS. */
+export async function discoverCast(): Promise<Discovered[]> {
+  const devices = await searchCast();
+  return Promise.all(devices.map(async (device) => {
+    let renderer = castRenderers.get(device.id);
+    if (renderer) renderer.update(device);
+    else {
+      renderer = new CastRenderer(device);
+      castRenderers.set(device.id, renderer);
+      // whether its volume is fixed, before it is listed
+      await renderer.probe();
+    }
+    return {
+      id: `cast:${device.id}`,
+      type: "cast" as const,
+      name: device.name,
+      ...(device.model !== undefined && { model: device.model }),
+      renderer,
+    };
+  }));
+}
+
+/** The devices of every kind; one kind that fails leaves the others. */
+export async function discoverAll(): Promise<Discovered[]> {
+  const kinds = await Promise.allSettled([discoverDlna(), discoverCast()]);
+  return kinds.flatMap((kind) => {
+    if (kind.status === "fulfilled") return kind.value;
+    logger.warn(`Discovery failed: ${kind.reason instanceof Error ? kind.reason.message : String(kind.reason)}`);
+    return [];
+  });
+}
+
 let service: PlaybackService | undefined;
 
 /** Remote playback is on unless REMOTE_PLAYBACK is false. */
@@ -196,7 +236,7 @@ export const remotePlaybackEnabled = (): boolean => process.env.REMOTE_PLAYBACK 
 
 export function getPlaybackService(): PlaybackService {
   service ??= new PlaybackService({
-    discover: discoverDlna,
+    discover: discoverAll,
     publish: (event, data, targetId) => void publishSse(event, data, undefined, targetId),
   });
   return service;

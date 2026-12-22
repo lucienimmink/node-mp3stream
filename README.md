@@ -71,15 +71,19 @@ smaller to download.
 
 ## Remote playback
 
-node-mp3stream can play music on DLNA renderers on your network, such as TVs,
-receivers and network speakers. An app like JSMusicDB lists them and tells the
+node-mp3stream can play music on devices on your network: DLNA renderers,
+such as TVs, receivers and network speakers, and Google Cast devices, such as
+a Chromecast, Google TV, Android TV or a Cast speaker. Cast plays through
+Google's Default Media Receiver; there is nothing to install on the device.
+An app like JSMusicDB lists them and tells the
 server what to play; the device fetches the music from the server itself, so
 the app only acts as a remote control. Every signed-in account can see and
 control every device.
 
 The server looks for devices when it starts and every 5 minutes after that.
 It turns down files a device can't play before sending them to it; there is no
-transcoding.
+transcoding. Cast devices play MP3, AAC/M4A, FLAC up to 96 kHz/24-bit, Opus,
+Vorbis and WAV; an ALAC file in an M4A fails to load on them.
 
 Settings:
 
@@ -97,6 +101,11 @@ The network has to let the devices in:
 - **Firewall:** devices connect to the server's port. If the machine running
   node-mp3stream has a firewall that drops incoming connections, allow them,
   for example with ufw: `sudo ufw allow from 192.168.1.0/24 to any port 16882 proto tcp`.
+- **Finding devices:** the server asks the network for devices, and they
+  answer over UDP. Cast devices answer to the mDNS group, which Ubuntu's ufw
+  lets in by default. DLNA devices answer straight to the server, from their
+  port 1900, which a firewall that drops incoming traffic drops too; allow it
+  with `sudo ufw allow proto udp from 192.168.1.0/24 port 1900`.
 - **Synology:** DSM has no ufw. If its firewall is on, add a rule under
   Control Panel → Security → Firewall → Edit Rules → Create: custom
   destination port TCP `16882`, source IP subnet `192.168.1.0` /
@@ -106,8 +115,8 @@ The network has to let the devices in:
   default bridge network. Run the container with `--network host` (in place
   of `-p 16882:16882`), and set `RENDERER_BASE_URL` to the host's address.
 
-Google Cast devices (Chromecast, Google TV, Android TV) are planned next; see
-`remote-playback-plan.md`.
+Cast devices whose volume is fixed, such as a TV streamer, report no volume
+control; their volume is the TV's. See `remote-playback-plan.md` for the design.
 
 ## About SSL
 
