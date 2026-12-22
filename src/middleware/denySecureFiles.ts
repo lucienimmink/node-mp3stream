@@ -12,6 +12,9 @@ import { forLog, isInside, realpathOrNull, resolveRequestPath } from "../modules
  * public/data/plugins is denied the same way: plugin files only go out through
  * GET /plugins/…, which checks that the plugin is enabled and sets the headers.
  *
+ * A few files in public/data are denied too: scanner.py's state (every folder and file
+ * name in the library) and lock (host name and process ID), and the scans still to do.
+ *
  * This guard runs before every route. It resolves the request path the way a static file
  * server would (percent-decoding, backslashes, dot segments, symlinks) and answers 404 for
  * anything that lands inside a denied directory, so the response does not confirm that
@@ -22,6 +25,12 @@ const deniedRoots = [
   path.resolve("./public/data/secure"),
   path.resolve("./public/data/plugins"),
 ];
+const deniedFiles = [
+  ".scanner-state.json",
+  ".scanner-state.json.partial",
+  ".scanner.lock",
+  "scan-pending.json",
+].map((name) => path.resolve("./public/data", name));
 const logger = createLogger("secure-files");
 
 function clientAddress(c: Context): string | undefined {
@@ -33,21 +42,34 @@ function clientAddress(c: Context): string | undefined {
   }
 }
 
-const realDeniedRoots = new Map<string, string | null>();
+const realDenied = new Map<string, string | null>();
+
+async function realDeniedPath(denied: string): Promise<string> {
+  if (!realDenied.has(denied) || realDenied.get(denied) === null) {
+    realDenied.set(denied, await realpathOrNull(denied));
+  }
+  return realDenied.get(denied) ?? denied;
+}
+
+/** Case-insensitive, as isInside, so a case-insensitive filesystem cannot sidestep the check. */
+function samePath(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
 
 export async function isSecurePath(requestPath: string): Promise<boolean> {
   const candidate = resolveRequestPath(publicRoot, requestPath);
   if (candidate === null) return true;
   if (deniedRoots.some((root) => isInside(candidate, root))) return true;
+  if (deniedFiles.some((file) => samePath(candidate, file))) return true;
 
   // A symlink elsewhere under public/ must not expose a denied directory either.
   const realCandidate = await realpathOrNull(candidate);
   if (realCandidate === null) return false;
   for (const root of deniedRoots) {
-    if (!realDeniedRoots.has(root) || realDeniedRoots.get(root) === null) {
-      realDeniedRoots.set(root, await realpathOrNull(root));
-    }
-    if (isInside(realCandidate, realDeniedRoots.get(root) ?? root)) return true;
+    if (isInside(realCandidate, await realDeniedPath(root))) return true;
+  }
+  for (const file of deniedFiles) {
+    if (samePath(realCandidate, await realDeniedPath(file))) return true;
   }
   return false;
 }

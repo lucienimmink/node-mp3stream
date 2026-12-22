@@ -43,6 +43,32 @@ pnpm users list
 
 After signing in, build the music database with `POST /rescan`.
 
+## The collection
+
+[scanner.py](https://github.com/lucienimmink/scanner.py) 3 writes the
+collection to `MUSICDB` as `node-music.v2.json`, in format 2; the server
+serves it as `/data/node-music.v2.json`, with `Cache-Control: public,
+max-age=0`. JSMusicDB's previous major reads `node-music.json` and shows
+"music data file not found" with this version. On start, the server removes
+the `node-music.json` an earlier scanner left once `node-music.v2.json`
+exists, so an old client gets a 404 and not an old collection.
+
+A scan ends with a lookup of missing MusicBrainz IDs, which writes the
+collection again. `POST /lookup` starts a lookup on its own. `/progress` and
+the `library.scan-progress` event report `scanning`, then `looking-up`, then
+`ready`; the library can be used as soon as the status is `looking-up`. The
+first scan with scanner.py 3 reads every file, and its lookup can take up to
+about 50 minutes for a large library.
+
+The scanner keeps `.scanner-state.json` and `.scanner.lock` next to the
+collection; they are never served. Only one scan of a collection runs at a
+time. When another scan holds the lock (a cron job, or a scan from another
+machine over SMB to the same `MUSICDB`), the server reports `scanning`,
+tries again every minute and gives up after an hour.
+
+A reverse proxy that compresses JSON makes the collection several times
+smaller to download.
+
 ## About SSL
 
 In `config.json` you can point to the certificate and the key used for SSL. Please update the paths manually. Most likely these files can only be read by the root user, if so restart the app as root.
@@ -197,7 +223,8 @@ outside the music folder. When the user saves it, the server:
    pattern that is set in JSMusicDB's preferences. The default is
    `%album artist%/%album artist% - %album%/%album artist% - %album% - $ifgreater(%totaldiscs%,1,%discnumber%.,)$num(%tracknumber%,2) - %title%`.
 3. moves them into the music folder and scans only the folders it changed;
-   the rest of `node-music.json` stays as it was. One scan runs at a time:
+   the rest of `node-music.v2.json` stays as it was. The scan ends with a
+   lookup of MusicBrainz IDs for new artists and albums. One scan runs at a time:
    a scan asked for while one runs waits, and waiting folder scans join.
    Scans still to do are kept in `scan-pending.json` in `MUSICDB`, and the
    server finishes them when it starts, so a restart during a scan loses

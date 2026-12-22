@@ -29,7 +29,13 @@ import { forwardReport, maxReportBytes, reportTooSoon, type TelemetryReport } fr
 import { startTelemetry, stopTelemetry, telemetryEnabled } from "./modules/telemetry.ts";
 import { createMediaResource, consumeMediaToken, readFileRange } from "./modules/mediaTokens.ts";
 import { publishSse, registerSseClient, writeSse } from "./modules/sseClients.ts";
-import { getLibraryScanProgress, resumeLibraryScan, startLibraryScan } from "./modules/libraryScan.ts";
+import {
+  getLibraryScanProgress,
+  removeStaleCollection,
+  resumeLibraryScan,
+  startLibraryScan,
+  startMusicBrainzLookup,
+} from "./modules/libraryScan.ts";
 import { fetchPublicResource, ProxyError } from "./modules/proxy.ts";
 import { ArtworkUploadError, cacheArtwork, findCachedArtwork } from "./modules/artwork.ts";
 import {
@@ -57,7 +63,7 @@ app.use("*", async (c, next) => {
     requestPath === "/version" ||
     requestPath === "/public-key" ||
     requestPath === "/proxy" ||
-    requestPath.endsWith("/node-music.json") ||
+    requestPath.endsWith("/node-music.v2.json") ||
     requestPath.endsWith("/index.html") ||
     requestPath.endsWith("/progress.txt")
   ) {
@@ -127,6 +133,18 @@ app.post("/rescan", protectedRoute(async (c) => {
   } catch (error) {
     logger.error(
       `Unable to start music library scan: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return c.body(null, 500);
+  }
+}));
+
+app.post("/lookup", protectedRoute(async (c) => {
+  try {
+    await startMusicBrainzLookup();
+    return c.body(null, 202);
+  } catch (error) {
+    logger.error(
+      `Unable to start the MusicBrainz lookup: ${error instanceof Error ? error.message : String(error)}`
     );
     return c.body(null, 500);
   }
@@ -620,7 +638,7 @@ app.use("*", async (c, next) => {
   if (
     c.res.status !== 200 ||
     requestPath === "/" ||
-    requestPath.endsWith("/node-music.json") ||
+    requestPath.endsWith("/node-music.v2.json") ||
     requestPath.endsWith("/index.html") ||
     requestPath.endsWith("/progress.txt")
   ) return;
@@ -662,6 +680,7 @@ export const startup = () => {
     );
   void cleanUploads();
   setInterval(cleanUploads, 60 * 60 * 1000).unref();
+  removeStaleCollection();
   resumeLibraryScan().catch((error: unknown) =>
     logger.error(`Unable to finish the stopped scan: ${error instanceof Error ? error.message : String(error)}`)
   );

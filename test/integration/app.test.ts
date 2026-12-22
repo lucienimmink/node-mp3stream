@@ -166,7 +166,7 @@ test("static artwork and JSON files have appropriate cache headers", async () =>
   // Create them only when missing and remove only what this test created.
   const createdFixtures: string[] = [];
   for (const [name, content] of [
-    ["node-music.json", "{}"],
+    ["node-music.v2.json", "{}"],
     ["progress.txt", "0"],
   ] as const) {
     const fixturePath = path.join(dataDirectory, name);
@@ -188,7 +188,7 @@ test("static artwork and JSON files have appropriate cache headers", async () =>
         Date.now() + 364 * 24 * 60 * 60 * 1000
     );
 
-    const jsonResponse = await app.request("/data/node-music.json");
+    const jsonResponse = await app.request("/data/node-music.v2.json");
     assert.equal(jsonResponse.status, 200);
     assert.equal(jsonResponse.headers.get("Cache-Control"), "public, max-age=0");
     assert.ok(jsonResponse.headers.has("Expires"));
@@ -220,6 +220,62 @@ test("rescan is not accepted when scanner configuration is missing", async () =>
     else process.env.MUSICPATH = originalMusicPath;
     if (originalMusicDb === undefined) delete process.env.MUSICDB;
     else process.env.MUSICDB = originalMusicDb;
+  }
+});
+
+test("a MusicBrainz lookup needs a token, and is accepted with one", async () => {
+  const unauthorized = await app.request("/lookup", { method: "POST" });
+  assert.equal(unauthorized.status, 401);
+
+  const scanDirectory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-lookup-"));
+  const previousMusicPath = process.env.MUSICPATH;
+  const previousMusicDb = process.env.MUSICDB;
+  process.env.MUSICPATH = path.join(scanDirectory, "music");
+  process.env.MUSICDB = path.join(scanDirectory, "database");
+  // a scan in its lookup pass, which runs until the test ends it
+  const fakeScanner = `
+    const fs = require("node:fs");
+    const path = require("node:path");
+    fs.writeFileSync(path.join(process.env.MUSICDB, "progress.txt"), "lookup:10");
+    process.stdin.resume();
+    process.stdin.on("end", () => process.exit(0));
+  `;
+  let finish = () => {};
+  try {
+    await libraryScan.startLibraryScan({
+      checkPython: async () => {},
+      spawnScanner: () => {
+        const child = spawn(process.execPath, ["-e", fakeScanner], { stdio: ["pipe", "pipe", "pipe"] });
+        finish = () => child.stdin?.end();
+        return child;
+      },
+    });
+    const deadline = Date.now() + 3000;
+    while (libraryScan.getLibraryScanProgress().status !== "looking-up" && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.deepEqual(libraryScan.getLibraryScanProgress(), { progress: 10, status: "looking-up" });
+
+    // the scan's own lookup does the work: accepted, and nothing waits
+    const token = await jwt.generateJwt({ name: "test-user" });
+    const response = await app.request("/lookup", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 202);
+
+    finish();
+    while (libraryScan.getLibraryScanProgress().status !== "ready" && Date.now() < deadline + 3000) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(libraryScan.getLibraryScanProgress().status, "ready");
+  } finally {
+    finish();
+    if (previousMusicPath === undefined) delete process.env.MUSICPATH;
+    else process.env.MUSICPATH = previousMusicPath;
+    if (previousMusicDb === undefined) delete process.env.MUSICDB;
+    else process.env.MUSICDB = previousMusicDb;
+    rmSync(scanDirectory, { recursive: true, force: true });
   }
 });
 
@@ -380,6 +436,30 @@ test("files in public/data/secure can never be fetched over HTTP", async () => {
     rmSync(path.join(secureDirectory, secretName), { force: true });
     rmSync(path.join(dataDirectory, publicName), { force: true });
     rmSync(path.join(dataDirectory, linkName), { force: true });
+  }
+});
+
+test("scanner.py's state and lock and the scans to do are never served", async () => {
+  const dataDirectory = path.resolve("./public/data");
+  mkdirSync(dataDirectory, { recursive: true });
+  const createdFixtures: string[] = [];
+  const names = [".scanner-state.json", ".scanner-state.json.partial", ".scanner.lock", "scan-pending.json"];
+  for (const name of names) {
+    const fixturePath = path.join(dataDirectory, name);
+    if (!existsSync(fixturePath)) {
+      writeFileSync(fixturePath, "{}");
+      createdFixtures.push(fixturePath);
+    }
+  }
+  try {
+    for (const name of names) {
+      for (const attempt of [`/data/${name}`, `/data/${name.toUpperCase()}`, `/data/cache/../${name}`]) {
+        const response = await app.request(attempt);
+        assert.equal(response.status, 404, `${attempt} must be refused`);
+      }
+    }
+  } finally {
+    for (const fixturePath of createdFixtures) rmSync(fixturePath, { force: true });
   }
 });
 

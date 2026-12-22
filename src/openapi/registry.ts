@@ -10,6 +10,7 @@ export const operationImplementations = {
   createMediaResource: "createMediaResource",
   streamMediaResource: "streamMediaResource",
   startLibraryScan: "startLibraryScan",
+  startMusicBrainzLookup: "startMusicBrainzLookup",
   getScanProgress: "getScanProgress",
   subscribeToEvents: "subscribeToEvents",
   findCachedImage: "findCachedImage",

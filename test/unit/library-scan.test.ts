@@ -8,6 +8,7 @@ import {
   getLibraryScanProgress,
   resumeLibraryScan,
   startLibraryScan,
+  startMusicBrainzLookup,
   type ScanRuntime,
 } from "../../src/modules/libraryScan.ts";
 
@@ -187,5 +188,234 @@ test("a scan that a restart stopped is finished at startup", async () => {
     if (previousMusicDb === undefined) delete process.env.MUSICDB;
     else process.env.MUSICDB = previousMusicDb;
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+/**
+ * A scanner the test drives: each line on stdin is either `progress <text>`,
+ * written to progress.txt, or `exit <code>`.
+ */
+const drivenScanner = `
+  const fs = require("node:fs");
+  const path = require("node:path");
+  let buffer = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    buffer += chunk;
+    let index;
+    while ((index = buffer.indexOf("\\n")) >= 0) {
+      const [command, ...rest] = buffer.slice(0, index).split(" ");
+      buffer = buffer.slice(index + 1);
+      if (command === "progress") fs.writeFileSync(path.join(process.env.MUSICDB, "progress.txt"), rest.join(" "));
+      if (command === "exit") process.exit(Number(rest[0]));
+    }
+  });
+`;
+
+interface DrivenRun {
+  args: string[];
+  send(line: string): void;
+}
+
+function drivenSetup(options: Partial<ScanRuntime> = {}) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-scan-"));
+  const previousMusicPath = process.env.MUSICPATH;
+  const previousMusicDb = process.env.MUSICDB;
+  const database = path.join(directory, "database");
+  process.env.MUSICPATH = path.join(directory, "music");
+  process.env.MUSICDB = database;
+  const runs: DrivenRun[] = [];
+  const runtime: ScanRuntime = {
+    checkPython: async () => {},
+    spawnScanner: (_executable, args) => {
+      const child = spawn(process.execPath, ["-e", drivenScanner], { stdio: ["pipe", "pipe", "pipe"] });
+      runs.push({ args: args.slice(4), send: (line) => child.stdin?.write(`${line}\n`) });
+      return child;
+    },
+    ...options,
+  };
+  const until = async (check: () => boolean, message?: string) => {
+    const deadline = Date.now() + 5000;
+    while (!check() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(check(), message);
+  };
+  const outstanding = () => {
+    const file = path.join(database, "scan-pending.json");
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+  };
+  const cleanup = async () => {
+    // end whatever still runs, so the next test starts with an idle queue
+    for (let i = 0; i < 20 && getLibraryScanProgress().status !== "ready" && getLibraryScanProgress().status !== "error"; i++) {
+      runs.at(-1)?.send("exit 0");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (previousMusicPath === undefined) delete process.env.MUSICPATH;
+    else process.env.MUSICPATH = previousMusicPath;
+    if (previousMusicDb === undefined) delete process.env.MUSICDB;
+    else process.env.MUSICDB = previousMusicDb;
+    rmSync(directory, { recursive: true, force: true });
+  };
+  return { runs, runtime, until, outstanding, cleanup };
+}
+
+test("a scan reports its lookup pass as looking-up, and is ready only when the scanner ends", async () => {
+  const { runs, runtime, until, cleanup } = drivenSetup();
+  try {
+    await startLibraryScan(runtime);
+    runs[0]!.send("progress 42.50");
+    await until(() => getLibraryScanProgress().progress === "42.50");
+    assert.deepEqual(getLibraryScanProgress(), { progress: "42.50", status: "scanning" });
+
+    // the scan is done and the collection written, but the lookup is still to come
+    runs[0]!.send("progress 100");
+    await until(() => getLibraryScanProgress().progress === "100");
+    assert.deepEqual(getLibraryScanProgress(), { progress: "100", status: "scanning" });
+
+    runs[0]!.send("progress lookup:0");
+    await until(() => getLibraryScanProgress().status === "looking-up");
+    assert.deepEqual(getLibraryScanProgress(), { progress: 0, status: "looking-up" });
+    runs[0]!.send("progress lookup:42");
+    await until(() => getLibraryScanProgress().progress === 42);
+    assert.deepEqual(getLibraryScanProgress(), { progress: 42, status: "looking-up" });
+
+    runs[0]!.send("progress 100");
+    await until(() => getLibraryScanProgress().progress === "100");
+    assert.equal(getLibraryScanProgress().status, "scanning");
+    runs[0]!.send("exit 0");
+    await until(() => getLibraryScanProgress().status === "ready");
+    assert.deepEqual(getLibraryScanProgress(), { progress: "100", status: "ready" });
+  } finally {
+    await cleanup();
+  }
+});
+
+test("a lookup runs the scanner with --lookup-only and reports looking-up from the start", async () => {
+  const { runs, runtime, until, outstanding, cleanup } = drivenSetup();
+  try {
+    await startMusicBrainzLookup(runtime);
+    assert.deepEqual(runs.map((run) => run.args), [["--lookup-only"]]);
+    assert.deepEqual(getLibraryScanProgress(), { progress: 0, status: "looking-up" });
+    assert.deepEqual(outstanding(), { lookup: true });
+
+    // scanner.py truncates progress.txt, and writes 100 when there is nothing to look up
+    runs[0]!.send("progress 100");
+    await until(() => getLibraryScanProgress().progress === 100);
+    assert.equal(getLibraryScanProgress().status, "looking-up");
+    runs[0]!.send("exit 0");
+    await until(() => getLibraryScanProgress().status === "ready");
+    assert.equal(outstanding(), undefined);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("lookups share the queue with scans", async () => {
+  const { runs, runtime, until, outstanding, cleanup } = drivenSetup();
+  const args = () => runs.map((run) => run.args);
+  try {
+    // a lookup during a scan waits for it; a second one is dropped
+    await startLibraryScan(runtime, ["Opeth/Damnation"]);
+    await startMusicBrainzLookup(runtime);
+    await startMusicBrainzLookup(runtime);
+    assert.deepEqual(outstanding(), { folders: ["Opeth/Damnation"], lookup: true });
+    // a scan asked for meanwhile goes first
+    await startLibraryScan(runtime, ["Ulver/Shadows"]);
+    runs[0]!.send("exit 0");
+    await until(() => runs.length === 2);
+    assert.deepEqual(runs[1]!.args, ["--only", "Ulver/Shadows"]);
+    runs[1]!.send("exit 0");
+    await until(() => runs.length === 3);
+    assert.deepEqual(runs[2]!.args, ["--lookup-only"]);
+
+    // a scan asked for during a lookup waits for it
+    await startLibraryScan(runtime);
+    assert.equal(getLibraryScanProgress().status, "looking-up");
+    assert.deepEqual(outstanding(), {});
+    runs[2]!.send("exit 0");
+    await until(() => runs.length === 4);
+    assert.deepEqual(runs[3]!.args, []);
+
+    // a lookup during the scan's own lookup pass is dropped
+    runs[3]!.send("progress lookup:5");
+    await until(() => getLibraryScanProgress().status === "looking-up");
+    await startMusicBrainzLookup(runtime);
+    assert.deepEqual(outstanding(), {});
+    runs[3]!.send("exit 0");
+    await until(() => getLibraryScanProgress().status === "ready");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(runs.length, 4);
+
+    // a waiting scan of the library makes a waiting lookup unnecessary
+    await startLibraryScan(runtime, ["Opeth/Deliverance"]);
+    await startMusicBrainzLookup(runtime);
+    await startLibraryScan(runtime);
+    assert.deepEqual(outstanding(), {});
+    runs[4]!.send("exit 0");
+    await until(() => runs.length === 6);
+    assert.deepEqual(runs[5]!.args, []);
+    // and no lookup follows it: the scan did its own
+    runs[5]!.send("exit 0");
+    await until(() => getLibraryScanProgress().status === "ready");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(args().slice(4), [["--only", "Opeth/Deliverance"], []]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("a waiting lookup is finished after a restart", async () => {
+  const { runs, runtime, until, outstanding, cleanup } = drivenSetup();
+  try {
+    mkdirSync(process.env.MUSICDB!, { recursive: true });
+    writeFileSync(path.join(process.env.MUSICDB!, "scan-pending.json"), JSON.stringify({ lookup: true }));
+    await resumeLibraryScan(runtime);
+    assert.deepEqual(runs.map((run) => run.args), [["--lookup-only"]]);
+    runs[0]!.send("exit 0");
+    await until(() => outstanding() === undefined);
+
+    writeFileSync(path.join(process.env.MUSICDB!, "scan-pending.json"), JSON.stringify({ folders: ["Opeth/Damnation"], lookup: true }));
+    await resumeLibraryScan(runtime);
+    assert.deepEqual(runs[1]!.args, ["--only", "Opeth/Damnation"]);
+    runs[1]!.send("exit 0");
+    await until(() => runs.length === 3);
+    assert.deepEqual(runs[2]!.args, ["--lookup-only"]);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("a scan another scan's lock blocks stays pending and starts again", async () => {
+  const { runs, runtime, until, outstanding, cleanup } = drivenSetup({ lockRetryMs: 300 });
+  try {
+    await startLibraryScan(runtime, ["Opeth/Damnation"]);
+    runs[0]!.send("exit 75");
+    await until(() => getLibraryScanProgress().progress === undefined);
+    // the other scan's progress is not ours
+    assert.deepEqual(getLibraryScanProgress(), { status: "scanning" });
+    assert.deepEqual(outstanding(), { folders: ["Opeth/Damnation"] });
+
+    await until(() => runs.length === 2, "the scan is started again");
+    assert.deepEqual(runs[1]!.args, ["--only", "Opeth/Damnation"]);
+    runs[1]!.send("exit 0");
+    await until(() => getLibraryScanProgress().status === "ready");
+    assert.equal(outstanding(), undefined);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("a scan the lock blocks for too long is an error", async () => {
+  const { runs, runtime, until, outstanding, cleanup } = drivenSetup({ lockRetryMs: 50, lockGiveUpMs: 0 });
+  try {
+    await startLibraryScan(runtime);
+    runs[0]!.send("exit 75");
+    await until(() => getLibraryScanProgress().status === "error");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(runs.length, 1);
+    assert.equal(outstanding(), undefined);
+  } finally {
+    await cleanup();
   }
 });

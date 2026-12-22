@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "6.4.0",
+    "version": "7.0.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
     },
-    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nRemote playback\n===============\n\nRemote playback initially supports DLNA/UPnP AV MediaRenderers.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play\n- scrobbling\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nUploads\n=======\n\nAccounts that may upload add files to the collection: `GET\n/api/uploads` says whether this account may (`canUpload`), and a\nserver without upload support answers `404` there. An upload is\ncreated with the list of its files, sends each file's bytes as a raw\nbody that can resume, and is then committed: the server writes the\ntags into its own copies, names them with the naming scheme, moves\nthem into the music folder and scans only the folders it changed. A\n`dryRun` commit shows the\nresult first and changes nothing.\n\nThe server never overwrites a file and never changes a file outside\nthe music folder. It finds files it took in before by the SHA-256 of\nthe original file, so the same file is not uploaded twice.\n\nLibrary entries\n===============\n\nFrom this version, an entry of `node-music.json` may have `start` and\n`end`, in seconds: the track is that part of the file at `path`, as a\ncue sheet describes it. Clients that do not know them play the whole\nfile.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `HEAD`, `POST`, `PUT`,\n`DELETE` and `OPTIONS`, and the request header `Content-Range`. The\nresponse header `Upload-Offset` is exposed. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
+    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nRemote playback\n===============\n\nRemote playback initially supports DLNA/UPnP AV MediaRenderers.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play\n- scrobbling\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nUploads\n=======\n\nAccounts that may upload add files to the collection: `GET\n/api/uploads` says whether this account may (`canUpload`), and a\nserver without upload support answers `404` there. An upload is\ncreated with the list of its files, sends each file's bytes as a raw\nbody that can resume, and is then committed: the server writes the\ntags into its own copies, names them with the naming scheme, moves\nthem into the music folder and scans only the folders it changed. A\n`dryRun` commit shows the\nresult first and changes nothing.\n\nThe server never overwrites a file and never changes a file outside\nthe music folder. It finds files it took in before by the SHA-256 of\nthe original file, so the same file is not uploaded twice.\n\nLibrary collection\n==================\n\nThe collection is `/data/node-music.v2.json`, in format 2 as the\n[scanner.py README](https://github.com/lucienimmink/scanner.py#output-format)\ndescribes it. A cue track has `start` and `end`, in seconds, and shares\nits `file` with other tracks. `/data/node-music.json` (format 1) is no\nlonger served.\n\n`/data/node-music.v2.json` and `/data/progress.txt` are sent with\n`Cache-Control: public, max-age=0`, so clients see a new scan at once.\n\nA scan ends with a lookup of missing MusicBrainz IDs, which rewrites the\ncollection. `POST /lookup` starts a lookup on its own.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `HEAD`, `POST`, `PUT`,\n`DELETE` and `OPTIONS`, and the request header `Content-Range`. The\nresponse header `Upload-Offset` is exposed. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
   },
   "servers": [
     {
@@ -470,7 +470,7 @@
         ],
         "operationId": "startLibraryScan",
         "summary": "Start a library scan",
-        "description": "Starts a music-library scan asynchronously.\n\nProgress is reported through `/progress` and through the\n`library.scan-progress` SSE event.\n",
+        "description": "Starts a music-library scan asynchronously.\n\nProgress is reported through `/progress` and through the\n`library.scan-progress` SSE event. A scan ends with a MusicBrainz\nlookup, so it reports `scanning`, then `looking-up`, then `ready`.\nThe library can be used as soon as the status is `looking-up`: the\ncollection is written by then.\n",
         "security": [
           {
             "BearerJwt": []
@@ -479,6 +479,32 @@
         "responses": {
           "202": {
             "description": "Library scan started."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/lookup": {
+      "post": {
+        "tags": [
+          "Library"
+        ],
+        "operationId": "startMusicBrainzLookup",
+        "summary": "Look up missing MusicBrainz IDs",
+        "description": "Runs scanner.py with `--lookup-only`: it looks up MusicBrainz IDs\nfor artists and albums that have none, and rewrites the collection.\nIt does not scan.\n\nIt shares the scan queue: one scanner process runs at a time. A\nlookup asked for during a scan waits for it. A lookup asked for\nwhile the scan's own lookup pass runs, or with a lookup already\nwaiting, isn't started again (still `202`).\n\nProgress is reported through `/progress` and through the\n`library.scan-progress` SSE event, with status `looking-up`.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Lookup started or queued."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1916,7 +1942,7 @@
         ],
         "operationId": "commitUpload",
         "summary": "Save an upload in the collection",
-        "description": "Writes the tags into the staged copies, names them with the naming\nscheme, moves them into the music folder and starts a scan of only\nthe folders it changed (see `library.scan-progress`). The\nuser's own files are never changed: only the server's copies.\n\nWith `dryRun: true` it changes nothing, and answers with the final\npaths and the tags that would be written. Clients show that before\nthe user commits.\n\nRules:\n\n- Tags that already have a value keep it. Only empty fields are\n  filled from `metadata`.\n- Every final path stays inside the music folder.\n- A final path that is taken by another file of the upload, or in\n  the collection, gets ` (2)` (and on), with a warning and\n  `nameTaken`. With `overwrite: true` a file takes the place of the\n  collection file with its name instead; that file is kept for 30\n  days, as a replaced file is, and nothing is ever deleted. A path\n  taken between the dry run and the commit is a `409`.\n- The files of a cue sheet keep their names, in the folder the\n  `singleFile` pattern gives; the cue sheet goes there too, with\n  its own name. A `FILE` line only changes when the file it names\n  is saved under another name: a ` (2)`, or another extension than\n  the sheet says (`.wav` in the sheet, `.flac` uploaded). A cue\n  sheet may be UTF-16, as EAC writes a \"Unicode\" one.\n- A replacement goes next to the file it replaces, with that\n  file's name and its own extension. The old file moves out of the\n  music folder and is kept for 30 days.\n\nProgress comes as `uploads.progress` events, then the usual\n`library.scan-progress` events.\n",
+        "description": "Writes the tags into the staged copies, names them with the naming\nscheme, moves them into the music folder and starts a scan of only\nthe folders it changed (see `library.scan-progress`). The scan\nends with a MusicBrainz lookup: it reports `scanning`, then\n`looking-up`, and the new files are in the collection as soon as\nthe status is `looking-up`. The user's own files are never\nchanged: only the server's copies.\n\nWith `dryRun: true` it changes nothing, and answers with the final\npaths and the tags that would be written. Clients show that before\nthe user commits.\n\nRules:\n\n- Tags that already have a value keep it. Only empty fields are\n  filled from `metadata`.\n- Every final path stays inside the music folder.\n- A final path that is taken by another file of the upload, or in\n  the collection, gets ` (2)` (and on), with a warning and\n  `nameTaken`. With `overwrite: true` a file takes the place of the\n  collection file with its name instead; that file is kept for 30\n  days, as a replaced file is, and nothing is ever deleted. A path\n  taken between the dry run and the commit is a `409`.\n- The files of a cue sheet keep their names, in the folder the\n  `singleFile` pattern gives; the cue sheet goes there too, with\n  its own name. A `FILE` line only changes when the file it names\n  is saved under another name: a ` (2)`, or another extension than\n  the sheet says (`.wav` in the sheet, `.flac` uploaded). A cue\n  sheet may be UTF-16, as EAC writes a \"Unicode\" one.\n- A replacement goes next to the file it replaces, with that\n  file's name and its own extension. The old file moves out of the\n  music folder and is kept for 30 days.\n\nProgress comes as `uploads.progress` events, then the usual\n`library.scan-progress` events.\n",
         "security": [
           {
             "BearerJwt": []
@@ -2342,17 +2368,19 @@
       },
       "ScanProgress": {
         "type": "object",
+        "description": "The state of the scanner. A rescan reports `scanning`, then\n`looking-up`, then `ready`; a lookup on its own only `looking-up`.\n",
         "required": [
           "status"
         ],
         "properties": {
           "progress": {
+            "description": "The percentage of the current phase, as the scanner wrote it\n(a string such as `\"42\"` or `\"42.50\"`) or as a number.\n",
             "oneOf": [
               {
                 "type": "string"
               },
               {
-                "type": "integer",
+                "type": "number",
                 "minimum": 0,
                 "maximum": 100
               }
@@ -2360,9 +2388,11 @@
           },
           "status": {
             "type": "string",
+            "description": "- `ready`: no scanner runs; the collection is complete.\n- `scanning`: the scanner reads the music folder, or a scan\n  waits for another scan of the same collection to end (then\n  without `progress`).\n- `looking-up`: the scanner looks up missing MusicBrainz IDs.\n  The collection is written and can be used. A lookup on its\n  own that waits for another scan also reports `looking-up`,\n  without `progress`.\n- `error`: the last scan or lookup failed.\n",
             "enum": [
               "ready",
               "scanning",
+              "looking-up",
               "error"
             ]
           }
@@ -2931,33 +2961,7 @@
         }
       },
       "LibraryScanEventData": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "status"
-        ],
-        "properties": {
-          "progress": {
-            "oneOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 100
-              },
-              {
-                "type": "string"
-              }
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "ready",
-              "scanning",
-              "error"
-            ]
-          }
-        }
+        "$ref": "#/components/schemas/ScanProgress"
       },
       "PluginIdentifier": {
         "type": "string",

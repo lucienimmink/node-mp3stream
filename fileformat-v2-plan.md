@@ -1,6 +1,6 @@
 # Plan: node-mp3stream 7.0.0 with scanner.py 3
 
-Status: not started. Part of the move to format 2 described in scanner.py's
+Status: done, apart from the release. Part of the move to format 2 described in scanner.py's
 `fileformat-plan.md`. Implements API spec 7.0.0 (see the spec repository's
 `fileformat-v2-plan.md`).
 
