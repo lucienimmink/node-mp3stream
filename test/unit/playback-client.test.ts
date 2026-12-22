@@ -13,7 +13,7 @@ process.env.MUSICPATH = root;
 
 const { PlaybackService } = await import("../../src/modules/playback/service.ts");
 const { PlaybackError } = await import("../../src/modules/playback/errors.ts");
-type Command = { requestId: string; type: string; from?: string; mediaPath?: string; trackId?: string; positionMs?: number; autoplay?: boolean; next?: string[]; segment?: { startMs: number; endMs?: number } };
+type Command = { requestId: string; type: string; from?: string; fromTargetId?: string; playlist?: { name?: string; trackIds: string[]; index: number }; mediaPath?: string; trackId?: string; positionMs?: number; autoplay?: boolean; next?: string[]; segment?: { startMs: number; endMs?: number } };
 
 after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -25,7 +25,7 @@ const track = (file: string, id: string, extra: object = {}) => ({
 });
 
 /** A service with one window of account "anna", whose stream is open while `open` is. */
-function setup(options: { answer?: boolean; answerMs?: number; graceMs?: number } = {}) {
+function setup(options: { answer?: boolean; answerMs?: number; graceMs?: number; now?: () => number } = {}) {
   const commands: Command[] = [];
   const events: { event: string; data: any; targetId?: string; account?: string }[] = [];
   const streams = { open: true };
@@ -37,6 +37,7 @@ function setup(options: { answer?: boolean; answerMs?: number; graceMs?: number 
     pollMs: 20,
     clientGraceMs: options.graceMs ?? 50,
     clientAnswerMs: options.answerMs ?? 200,
+    ...(options.now && { now: options.now }),
     clients: {
       has: (clientId, account) => streams.open && clientId === CLIENT && account === "anna",
       send: (clientId, account, event, data) => {
@@ -208,5 +209,71 @@ test("a discovery round leaves windows alone", async () => {
   await register(service);
   for (let round = 0; round < 7; round++) await service.discover();
   assert.equal(service.list("anna")[0]?.available, true);
+  service.stop();
+});
+
+test("a command names the window that sent it, so it isn't played back on", async () => {
+  const { service, commands } = setup();
+  await register(service);
+  await service.session(TARGET, "anna", "Android phone", "p9Xc2LmQ").play();
+  await service.session(TARGET, "anna").pause();
+  assert.deepEqual(commands.map((command) => command.fromTargetId), ["jsmusicdb:p9Xc2LmQ", undefined]);
+  service.stop();
+});
+
+test("the whole playlist goes to the window, and so do changes to what follows", async () => {
+  const { service, commands } = setup();
+  await register(service);
+  const playlist = { name: "Opeth", trackIds: ["t0", "t1", "t2"], index: 1 };
+  const session = service.session(TARGET, "anna");
+  await session.load({ ...track("01 The Leper Affinity.flac", "t1"), next: [track("02 Bleak.flac", "t2")], playlist });
+  assert.deepEqual(commands[0]?.playlist, playlist);
+  session.setNext([], { trackIds: ["t0", "t1"], index: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(commands[1]?.type, "next");
+  assert.deepEqual(commands[1]?.next, []);
+  assert.deepEqual(commands[1]?.playlist, { trackIds: ["t0", "t1"], index: 1 });
+  service.stop();
+});
+
+test("a window that moved on by itself is followed, without loading the track again", async () => {
+  const { service, commands, events } = setup();
+  await register(service);
+  const session = service.session(TARGET, "anna");
+  await session.load({ ...track("01 The Leper Affinity.flac", "t1"), next: [track("02 Bleak.flac", "t2")] });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  service.reportClient("anna", CLIENT, { state: { transport: "playing", trackId: "t2", positionMs: 300, durationMs: 60_000 } });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.deepEqual(commands.map((command) => command.type), ["load"]);
+  assert.ok(events.some((event) => event.event === "playback.ended" && event.data.trackId === "t1"));
+  assert.equal(session.log()[0]?.trackId, "t1");
+  const state = session.state();
+  assert.equal(state.trackId, "t2");
+  assert.equal(state.transport, "playing");
+  assert.ok((state.positionMs ?? 0) >= 300 && (state.positionMs ?? 0) < 1000, String(state.positionMs));
+  // a track it doesn't know is no reason to follow
+  service.reportClient("anna", CLIENT, { state: { transport: "playing", trackId: "elsewhere", positionMs: 0 } });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(session.state().trackId, "t2");
+  service.stop();
+});
+
+test("a window that stops renewing its registration goes, even with its stream open", async () => {
+  let now = 0;
+  const { service, events } = setup({ now: () => now });
+  await register(service);
+  now = 60_000;
+  service.reportClient("anna", CLIENT, { state: { transport: "idle" } });
+  now = 120_000;
+  service.sweepClients();
+  assert.equal(service.list("anna").length, 1);
+  await register(service);
+  now = 200_000;
+  service.sweepClients();
+  assert.equal(service.list("anna").length, 1);
+  now = 211_000;
+  service.sweepClients();
+  assert.deepEqual(service.list("anna"), []);
+  assert.equal(events.at(-1)?.event, "playback.target-removed");
   service.stop();
 });

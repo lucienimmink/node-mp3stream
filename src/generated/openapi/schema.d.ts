@@ -474,6 +474,11 @@ export interface paths {
          *     (`GET /stream?clientId=…`); otherwise `409`. The target goes 30
          *     seconds after the window's last stream closed, so a reload or a
          *     short network gap doesn't drop it.
+         *
+         *     Since 8.3.0 the window renews its registration at least every 30
+         *     seconds, as a heartbeat: the server removes a window it hasn't heard
+         *     from (a registration or a report) in 90 seconds, also one whose
+         *     stream looks open but went away without closing.
          */
         put: operations["registerPlaybackClient"];
         post?: never;
@@ -1327,6 +1332,19 @@ export interface components {
         };
         PlaybackNextRequest: {
             next: components["schemas"]["PlaybackQueueItem"][];
+            playlist?: components["schemas"]["PlaybackHandoverPlaylist"];
+        };
+        /**
+         * @description The controller's whole playlist, for a JSMusicDB window (8.3.0): the
+         *     tracks' `metadata.id` in the order they play, and where the current
+         *     one is. The server passes it on in `playback.command` and plays only
+         *     from `next` itself; other targets ignore it.
+         */
+        PlaybackHandoverPlaylist: {
+            /** @example The Gathering • Souvenirs */
+            name?: string;
+            trackIds: string[];
+            index: number;
         };
         PlaybackLogEntry: {
             /**
@@ -1405,6 +1423,7 @@ export interface components {
             positionMs: number;
             /** @description The tracks to play after this one, in order. */
             next?: components["schemas"]["PlaybackQueueItem"][];
+            playlist?: components["schemas"]["PlaybackHandoverPlaylist"];
         };
         LoadMediaResponse: {
             /** @example dlna:uuid:abc123 */
@@ -1490,13 +1509,25 @@ export interface components {
          */
         PlaybackCommandEventData: {
             requestId: string;
-            /** @enum {string} */
-            type: "load" | "play" | "pause" | "stop" | "seek";
+            /**
+             * @description `next` (8.3.0): the tracks after the current one changed, with
+             *     `next` and, when the controller sent it, `playlist`.
+             * @enum {string}
+             */
+            type: "load" | "play" | "pause" | "stop" | "seek" | "next";
             /**
              * @description The `X-Client-Name` of the call that caused the command; left
              *     out when it had none.
              */
             from?: string;
+            /**
+             * @description The target of the window that sent the command, from its
+             *     `X-Client-Id` (8.3.0): the window doesn't offer to play back on
+             *     it.
+             * @example jsmusicdb:p9Xc2LmQ
+             */
+            fromTargetId?: string;
+            playlist?: components["schemas"]["PlaybackHandoverPlaylist"];
             /**
              * @description For `load`: the media URL's path, which the window puts after
              *     its own server address.
@@ -1510,8 +1541,8 @@ export interface components {
             trackId?: string;
             segment?: components["schemas"]["PlaybackSegment"];
             /**
-             * @description For `load`: the `metadata.id` of the upcoming tracks, as far as
-             *     the server knows them.
+             * @description For `load` and `next`: the `metadata.id` of the upcoming tracks,
+             *     as far as the server knows them.
              */
             next?: string[];
             /** @description For `load`, where to start; for `seek`, where to go. */
@@ -2540,6 +2571,12 @@ export interface components {
          *     Android phone_); a call without it is from _another device_.
          */
         ClientName: string;
+        /**
+         * @description The client id of the JSMusicDB window that sends the call, since
+         *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+         *     offer to play back on the window that plays on it.
+         */
+        ClientIdHeader: components["schemas"]["ClientId"];
         /** @description The window's client id, as on its event stream. */
         ClientIdPath: components["schemas"]["ClientId"];
         /**
@@ -3130,6 +3167,12 @@ export interface operations {
                  *     Android phone_); a call without it is from _another device_.
                  */
                 "X-Client-Name"?: components["parameters"]["ClientName"];
+                /**
+                 * @description The client id of the JSMusicDB window that sends the call, since
+                 *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+                 *     offer to play back on the window that plays on it.
+                 */
+                "X-Client-Id"?: components["parameters"]["ClientIdHeader"];
             };
             path: {
                 /**
@@ -3181,6 +3224,12 @@ export interface operations {
                  *     Android phone_); a call without it is from _another device_.
                  */
                 "X-Client-Name"?: components["parameters"]["ClientName"];
+                /**
+                 * @description The client id of the JSMusicDB window that sends the call, since
+                 *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+                 *     offer to play back on the window that plays on it.
+                 */
+                "X-Client-Id"?: components["parameters"]["ClientIdHeader"];
             };
             path: {
                 /**
@@ -3224,6 +3273,12 @@ export interface operations {
                  *     Android phone_); a call without it is from _another device_.
                  */
                 "X-Client-Name"?: components["parameters"]["ClientName"];
+                /**
+                 * @description The client id of the JSMusicDB window that sends the call, since
+                 *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+                 *     offer to play back on the window that plays on it.
+                 */
+                "X-Client-Id"?: components["parameters"]["ClientIdHeader"];
             };
             path: {
                 /**
@@ -3267,6 +3322,12 @@ export interface operations {
                  *     Android phone_); a call without it is from _another device_.
                  */
                 "X-Client-Name"?: components["parameters"]["ClientName"];
+                /**
+                 * @description The client id of the JSMusicDB window that sends the call, since
+                 *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+                 *     offer to play back on the window that plays on it.
+                 */
+                "X-Client-Id"?: components["parameters"]["ClientIdHeader"];
             };
             path: {
                 /**
@@ -3310,6 +3371,12 @@ export interface operations {
                  *     Android phone_); a call without it is from _another device_.
                  */
                 "X-Client-Name"?: components["parameters"]["ClientName"];
+                /**
+                 * @description The client id of the JSMusicDB window that sends the call, since
+                 *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+                 *     offer to play back on the window that plays on it.
+                 */
+                "X-Client-Id"?: components["parameters"]["ClientIdHeader"];
             };
             path: {
                 /**
@@ -3358,6 +3425,12 @@ export interface operations {
                  *     Android phone_); a call without it is from _another device_.
                  */
                 "X-Client-Name"?: components["parameters"]["ClientName"];
+                /**
+                 * @description The client id of the JSMusicDB window that sends the call, since
+                 *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+                 *     offer to play back on the window that plays on it.
+                 */
+                "X-Client-Id"?: components["parameters"]["ClientIdHeader"];
             };
             path: {
                 /**
@@ -3406,6 +3479,12 @@ export interface operations {
                  *     Android phone_); a call without it is from _another device_.
                  */
                 "X-Client-Name"?: components["parameters"]["ClientName"];
+                /**
+                 * @description The client id of the JSMusicDB window that sends the call, since
+                 *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+                 *     offer to play back on the window that plays on it.
+                 */
+                "X-Client-Id"?: components["parameters"]["ClientIdHeader"];
             };
             path: {
                 /**
@@ -3449,6 +3528,12 @@ export interface operations {
                  *     Android phone_); a call without it is from _another device_.
                  */
                 "X-Client-Name"?: components["parameters"]["ClientName"];
+                /**
+                 * @description The client id of the JSMusicDB window that sends the call, since
+                 *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+                 *     offer to play back on the window that plays on it.
+                 */
+                "X-Client-Id"?: components["parameters"]["ClientIdHeader"];
             };
             path: {
                 /**
@@ -3503,6 +3588,12 @@ export interface operations {
                  *     Android phone_); a call without it is from _another device_.
                  */
                 "X-Client-Name"?: components["parameters"]["ClientName"];
+                /**
+                 * @description The client id of the JSMusicDB window that sends the call, since
+                 *     8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't
+                 *     offer to play back on the window that plays on it.
+                 */
+                "X-Client-Id"?: components["parameters"]["ClientIdHeader"];
             };
             path: {
                 /**

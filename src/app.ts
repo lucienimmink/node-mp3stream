@@ -52,6 +52,7 @@ import { PlaybackError } from "./modules/playback/errors.ts";
 import { getPlaybackService, remotePlaybackEnabled } from "./modules/playback/service.ts";
 import type { LoadRequest, QueueItem } from "./modules/playback/session.ts";
 import type { ClientReport } from "./modules/playback/client.ts";
+import type { HandoverPlaylist } from "./modules/playback/renderer.ts";
 import type { ClientRegistration } from "./modules/playback/service.ts";
 
 export const app = new Hono();
@@ -427,7 +428,8 @@ function clientName(c: Context): string | undefined {
 }
 
 /** The session of a target this account controls, told which window controls it. */
-const control = (c: Context, targetId: string) => getPlaybackService().session(targetId, accountName(c), clientName(c));
+const control = (c: Context, targetId: string) =>
+  getPlaybackService().session(targetId, accountName(c), clientName(c), clientIdOf(c.req.header("x-client-id")));
 
 app.get("/api/playback/targets", authenticated, playbackRoute((c) =>
   c.json({ targets: getPlaybackService().list(accountName(c)) }, 200)));
@@ -466,8 +468,8 @@ app.put("/api/playback/targets/:targetId/media", authenticated, validateJsonBody
 }));
 
 app.put("/api/playback/targets/:targetId/next", authenticated, validateJsonBody("setPlaybackTargetNext"), playbackRoute(async (c, targetId) => {
-  const { next } = await c.req.json<{ next: QueueItem[] }>();
-  control(c, targetId).setNext(next);
+  const { next, playlist } = await c.req.json<{ next: QueueItem[]; playlist?: HandoverPlaylist }>();
+  control(c, targetId).setNext(next, playlist);
   return c.body(null, 204);
 }));
 

@@ -25,6 +25,9 @@ const MISSED_UNAVAILABLE = 3;
 const MISSED_REMOVED = 6;
 /** How long a window stays a target after its last event stream closed: a reload, a short gap. */
 const CLIENT_GRACE_MS = 30_000;
+/** A window renews its registration every 20 seconds or so: one not heard from in this long is gone. */
+const CLIENT_EXPIRY_MS = 90_000;
+const CLIENT_SWEEP_MS = 15_000;
 
 /** A device a discovery round found. */
 export interface Discovered {
@@ -42,7 +45,14 @@ interface Entry {
   session: PlaybackSession;
   missed: number;
   /** A JSMusicDB window: its renderer, and the account it belongs to. */
-  client?: { renderer: ClientRenderer; clientId: string; account: string | undefined; removal?: NodeJS.Timeout };
+  client?: {
+    renderer: ClientRenderer;
+    clientId: string;
+    account: string | undefined;
+    removal?: NodeJS.Timeout;
+    /** When the window last registered or reported: its heartbeat. */
+    seenAt: number;
+  };
 }
 
 /** How the service reaches JSMusicDB windows: their event streams. */
@@ -64,6 +74,10 @@ export interface PlaybackServiceOptions {
   publish?: (event: string, data: object, targetId?: string, account?: string) => void;
   clients?: ClientStreams;
   clientGraceMs?: number;
+  /** How long a window may go without a registration or report. */
+  clientExpiryMs?: number;
+  clientSweepMs?: number;
+  now?: () => number;
   /** How long a window has to answer a command. */
   clientAnswerMs?: number;
   pollMs?: number;
@@ -77,9 +91,15 @@ export class PlaybackService {
   #unwatch: (() => void) | undefined;
   /** A round asked for while one runs: it runs after, to see the newest. */
   #again = false;
+  /** Removes the windows that stopped renewing their registration. */
+  #sweep: NodeJS.Timeout | undefined;
 
   constructor(options: PlaybackServiceOptions) {
     this.#options = options;
+  }
+
+  #now(): number {
+    return (this.#options.now ?? Date.now)();
   }
 
   #publish(event: string, data: object, targetId?: string, account?: string): void {
@@ -114,10 +134,13 @@ export class PlaybackService {
    * The session of a target that can be controlled now. `clientName` is the
    * name of the window that controls it, for a window that is controlled.
    */
-  session(targetId: string, account?: string, clientName?: string): PlaybackSession {
+  session(targetId: string, account?: string, clientName?: string, clientId?: string): PlaybackSession {
     const entry = this.#find(targetId, account);
     if (!entry.target.available) throw new PlaybackError("TARGET_UNAVAILABLE", "Playback target is currently unavailable.");
-    if (entry.client) entry.client.renderer.controller = clientName;
+    if (entry.client) {
+      entry.client.renderer.controller = clientName;
+      entry.client.renderer.controllerTargetId = clientId === undefined ? undefined : clientTargetId(clientId);
+    }
     return entry.session;
   }
 
@@ -146,6 +169,7 @@ export class PlaybackService {
       ...(registration.formats !== undefined && { formats: [...registration.formats] }),
     };
     if (existing?.client) {
+      existing.client.seenAt = this.#now();
       existing.client.renderer.setFormats(target.formats);
       const changed = JSON.stringify(existing.target) !== JSON.stringify(target);
       existing.target = target;
@@ -158,7 +182,13 @@ export class PlaybackService {
       formats: target.formats,
       ...(this.#options.clientAnswerMs !== undefined && { answerMs: this.#options.clientAnswerMs }),
     });
-    const entry: Entry = { target, renderer, missed: 0, session: undefined as unknown as PlaybackSession, client: { renderer, clientId, account } };
+    const entry: Entry = {
+      target,
+      renderer,
+      missed: 0,
+      session: undefined as unknown as PlaybackSession,
+      client: { renderer, clientId, account, seenAt: this.#now() },
+    };
     entry.session = new PlaybackSession({
       targetId: id,
       renderer: () => entry.renderer,
@@ -172,6 +202,7 @@ export class PlaybackService {
       ...(this.#options.pollMs !== undefined && { pollMs: this.#options.pollMs }),
     });
     this.#entries.set(id, entry);
+    this.#startSweep();
     logger.info(`A JSMusicDB window lets itself be played on: ${registration.name} (${id})`);
     this.#publishFor(entry, "playback.target-added", { target: structuredClone(target) });
   }
@@ -189,6 +220,7 @@ export class PlaybackService {
     if (!entry?.client || entry.client.account !== account) {
       throw new PlaybackError("TARGET_NOT_FOUND", "Playback target was not found.");
     }
+    entry.client.seenAt = this.#now();
     entry.client.renderer.report(report);
     if (report.error?.code === "TAKEN_OVER" && report.requestId === undefined) entry.session.end("TAKEN_OVER");
   }
@@ -215,6 +247,27 @@ export class PlaybackService {
     client.removal.unref();
   }
 
+  /** Every so often while there are windows: those not heard from in a while go. */
+  #startSweep(): void {
+    if (this.#sweep) return;
+    this.#sweep = setInterval(() => this.sweepClients(), this.#options.clientSweepMs ?? CLIENT_SWEEP_MS);
+    this.#sweep.unref();
+  }
+
+  /** Removes the windows that went without renewing their registration, also with a stream that looks open. */
+  sweepClients(): void {
+    const oldest = this.#now() - (this.#options.clientExpiryMs ?? CLIENT_EXPIRY_MS);
+    for (const entry of [...this.#entries.values()]) {
+      if (entry.client && entry.client.seenAt < oldest) this.#removeClient(entry);
+    }
+    if (![...this.#entries.values()].some((entry) => entry.client)) this.#stopSweep();
+  }
+
+  #stopSweep(): void {
+    if (this.#sweep) clearInterval(this.#sweep);
+    this.#sweep = undefined;
+  }
+
   #removeClient(entry: Entry): void {
     if (entry.client?.removal) clearTimeout(entry.client.removal);
     entry.session.dispose();
@@ -238,6 +291,7 @@ export class PlaybackService {
     this.#timer = undefined;
     this.#unwatch?.();
     this.#unwatch = undefined;
+    this.#stopSweep();
     for (const entry of this.#entries.values()) {
       if (entry.client?.removal) clearTimeout(entry.client.removal);
       entry.session.dispose();

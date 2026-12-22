@@ -2,6 +2,8 @@
 // Cast next to it.
 import type { components } from "../../generated/openapi/schema.d.ts";
 
+export type HandoverPlaylist = components["schemas"]["PlaybackHandoverPlaylist"];
+
 export type Transport = components["schemas"]["PlaybackTransportState"];
 export type Capabilities = components["schemas"]["PlaybackCapabilities"];
 
@@ -22,6 +24,8 @@ export interface RendererMedia {
   trackId?: string;
   /** The `metadata.id` of the upcoming tracks. */
   nextTrackIds?: string[];
+  /** The controller's whole playlist, for a JSMusicDB window. */
+  playlist?: HandoverPlaylist;
 }
 
 /** The upcoming track, as a device with a screen shows it. */
@@ -32,6 +36,8 @@ export interface NextTrack {
 
 export interface RendererStatus {
   transport: Transport;
+  /** The track it plays, for a renderer that moves on to the next one by itself. */
+  trackId?: string;
   /** In the file, not in a segment. */
   positionMs?: number;
   durationMs?: number;
@@ -64,6 +70,10 @@ export interface Renderer {
   volume(): Promise<RendererVolume>;
   /** The upcoming track changed: for a device that shows it. */
   setNext?(next: NextTrack | undefined): Promise<void>;
+  /** The upcoming tracks changed: for a renderer that moves on by itself. */
+  setUpcoming?(nextTrackIds: string[], playlist: HandoverPlaylist | undefined): Promise<void>;
+  /** It moved on to this track by itself: positions count from its start now. */
+  followed?(media: Pick<RendererMedia, "trackId" | "segment">): void;
 }
 
 /** The same type under the names devices use for it. */

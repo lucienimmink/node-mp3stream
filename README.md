@@ -144,8 +144,19 @@ and no `--network host`. Only that account sees and controls it.
 The app shows up when it opens its event stream and registers, and goes 30
 seconds after its last event stream closed, so a reload doesn't drop it. Its
 volume stays with the app itself, not the remote. When someone takes over in
-the app that plays (with the × on its _Controlled from …_ pill, or by
-playing something else there), the remote lets go.
+the app that plays (with the × on its _From …_ pill, or by playing
+something else there), the remote lets go.
+
+An app that closes, or turns _Play here from other devices_ off, goes at once
+or within those 30 seconds. The app also renews its registration every 20
+seconds; one that drops off the network without closing its connection,
+such as a laptop that is suspended or a phone that loses Wi-Fi, goes once
+the server hasn't heard from it in 90 seconds. Commands to it fail after 5
+seconds meanwhile.
+
+The app that plays gets the whole playlist and moves on to the next track by
+itself, without a gap; the server follows it. The app that controls it
+can't be picked there in turn.
 
 ## About SSL
 

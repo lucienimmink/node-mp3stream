@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "8.2.0",
+    "version": "8.3.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
     },
-    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nA token for a renderer (`purpose: renderer`) lives until its device\nloads other media, or 15 minutes after its last request, whichever\ncomes first: a device fetches byte ranges for as long as the track\nplays. A token for a browser lives 15 minutes from its creation.\n\nA renderer URL uses the server's address on the local network\n(`RENDERER_BASE_URL`, or the server's first private IPv4 address and\nport), never the `Host` of the request that asked for it: a client may\nreach the server through a proxy or `localhost`, which a device can't.\n\nRemote playback\n===============\n\nRemote playback supports Google Cast devices (Chromecast, Android TV\nand Google TV, with Google's Default Media Receiver) and DLNA/UPnP AV\nMediaRenderers. Both fetch the music over plain HTTP from the renderer\nURL; the server's port must be reachable from them.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n- the upcoming tracks: a client hands over up to 3 tracks after the\n  current one, and the server plays them in turn when the current one\n  ends, also while no client is connected\n- a play log per target: what the device played, kept for 24 hours, so\n  a client that was away can scrobble those plays\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play beyond the upcoming tracks it handed over\n- scrobbling\n\nA target is a device in the house, not an account's: `playback.*`\nevents go to every signed-in client, and every signed-in account may\nload, control and take over any target.\n\nAnother JSMusicDB window is a target too (type `jsmusicdb`, since\n8.2.0), so a phone can play music on the desktop app. Unlike a\ndevice, such a target belongs to the account signed in there: only\nthat account sees it, controls it and gets its events. A window opens\nits event stream with a client id (`GET /stream?clientId=…`) and, when\nit allows being controlled, registers with\n`PUT /api/playback/clients/{clientId}`. The server sends it commands\nas `playback.command` events on that stream only, and the window\nanswers and reports its state with\n`POST /api/playback/clients/{clientId}/reports`. The session, the\nupcoming tracks, the play log and the events work as for a device. The\nwindow plays the track from its own copy of the collection, with a\nmedia URL it builds from its own server address and the `mediaPath` in\nthe command. A report with the error `TAKEN_OVER` ends the session:\nthe window plays on as its own.\n\nA client may send `X-Client-Name` with its calls to a target, so a\ncontrolled window can say who controls it.\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nUploads\n=======\n\nAccounts that may upload add files to the collection: `GET\n/api/uploads` says whether this account may (`canUpload`), and a\nserver without upload support answers `404` there. An upload is\ncreated with the list of its files, sends each file's bytes as a raw\nbody that can resume, and is then committed: the server writes the\ntags into its own copies, names them with the naming scheme, moves\nthem into the music folder and scans only the folders it changed. A\n`dryRun` commit shows the\nresult first and changes nothing.\n\nThe server never overwrites a file and never changes a file outside\nthe music folder. It finds files it took in before by the SHA-256 of\nthe original file, so the same file is not uploaded twice.\n\nLibrary collection\n==================\n\nThe collection is `/data/node-music.v2.json`, in format 2 as the\n[scanner.py README](https://github.com/lucienimmink/scanner.py#output-format)\ndescribes it. A cue track has `start` and `end`, in seconds, and shares\nits `file` with other tracks. `/data/node-music.json` (format 1) is no\nlonger served.\n\n`/data/node-music.v2.json` and `/data/progress.txt` are sent with\n`Cache-Control: public, max-age=0`, so clients see a new scan at once.\n\nA scan ends with a lookup of missing MusicBrainz IDs, which rewrites the\ncollection. `POST /lookup` starts a lookup on its own.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `HEAD`, `POST`, `PUT`,\n`DELETE` and `OPTIONS`, and the request header `Content-Range`. The\nresponse header `Upload-Offset` is exposed. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
+    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nA token for a renderer (`purpose: renderer`) lives until its device\nloads other media, or 15 minutes after its last request, whichever\ncomes first: a device fetches byte ranges for as long as the track\nplays. A token for a browser lives 15 minutes from its creation.\n\nA renderer URL uses the server's address on the local network\n(`RENDERER_BASE_URL`, or the server's first private IPv4 address and\nport), never the `Host` of the request that asked for it: a client may\nreach the server through a proxy or `localhost`, which a device can't.\n\nRemote playback\n===============\n\nRemote playback supports Google Cast devices (Chromecast, Android TV\nand Google TV, with Google's Default Media Receiver) and DLNA/UPnP AV\nMediaRenderers. Both fetch the music over plain HTTP from the renderer\nURL; the server's port must be reachable from them.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n- the upcoming tracks: a client hands over up to 3 tracks after the\n  current one, and the server plays them in turn when the current one\n  ends, also while no client is connected\n- a play log per target: what the device played, kept for 24 hours, so\n  a client that was away can scrobble those plays\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play beyond the upcoming tracks it handed over\n- scrobbling\n\nA target is a device in the house, not an account's: `playback.*`\nevents go to every signed-in client, and every signed-in account may\nload, control and take over any target.\n\nAnother JSMusicDB window is a target too (type `jsmusicdb`, since\n8.2.0), so a phone can play music on the desktop app. Unlike a\ndevice, such a target belongs to the account signed in there: only\nthat account sees it, controls it and gets its events. A window opens\nits event stream with a client id (`GET /stream?clientId=…`) and, when\nit allows being controlled, registers with\n`PUT /api/playback/clients/{clientId}`. The server sends it commands\nas `playback.command` events on that stream only, and the window\nanswers and reports its state with\n`POST /api/playback/clients/{clientId}/reports`. The session, the\nupcoming tracks, the play log and the events work as for a device. The\nwindow plays the track from its own copy of the collection, with a\nmedia URL it builds from its own server address and the `mediaPath` in\nthe command. A report with the error `TAKEN_OVER` ends the session:\nthe window plays on as its own.\n\nA client may send `X-Client-Name` with its calls to a target, so a\ncontrolled window can say who controls it, and `X-Client-Id` (since\n8.3.0), so the window can tell which target that is and not play back\non it. A JSMusicDB controller may hand over its whole playlist with\n`playlist` (8.3.0); the window keeps it, and moves on to the next track\nby itself, without a gap: its report with that track's `trackId` tells\nthe server, which follows without loading it again. A registered window\nrenews its registration at least every 30 seconds; the server removes\none it hasn't heard from in 90 seconds (8.3.0).\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nUploads\n=======\n\nAccounts that may upload add files to the collection: `GET\n/api/uploads` says whether this account may (`canUpload`), and a\nserver without upload support answers `404` there. An upload is\ncreated with the list of its files, sends each file's bytes as a raw\nbody that can resume, and is then committed: the server writes the\ntags into its own copies, names them with the naming scheme, moves\nthem into the music folder and scans only the folders it changed. A\n`dryRun` commit shows the\nresult first and changes nothing.\n\nThe server never overwrites a file and never changes a file outside\nthe music folder. It finds files it took in before by the SHA-256 of\nthe original file, so the same file is not uploaded twice.\n\nLibrary collection\n==================\n\nThe collection is `/data/node-music.v2.json`, in format 2 as the\n[scanner.py README](https://github.com/lucienimmink/scanner.py#output-format)\ndescribes it. A cue track has `start` and `end`, in seconds, and shares\nits `file` with other tracks. `/data/node-music.json` (format 1) is no\nlonger served.\n\n`/data/node-music.v2.json` and `/data/progress.txt` are sent with\n`Cache-Control: public, max-age=0`, so clients see a new scan at once.\n\nA scan ends with a lookup of missing MusicBrainz IDs, which rewrites the\ncollection. `POST /lookup` starts a lookup on its own.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `HEAD`, `POST`, `PUT`,\n`DELETE` and `OPTIONS`, and the request header `Content-Range`. The\nresponse header `Upload-Offset` is exposed. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
   },
   "servers": [
     {
@@ -942,7 +942,7 @@
         ],
         "operationId": "registerPlaybackClient",
         "summary": "Let this JSMusicDB window be played on",
-        "description": "Makes the window a target, `jsmusicdb:<clientId>`, for its own\naccount, since 8.2.0. JSMusicDB calls it from the installed app\nonly, when _Play here from other devices_ is on, and again when the\nname changes. The account's windows get `playback.target-added` or\n`playback.target-updated`.\n\nThe client id must have an open event stream of the same account\n(`GET /stream?clientId=…`); otherwise `409`. The target goes 30\nseconds after the window's last stream closed, so a reload or a\nshort network gap doesn't drop it.\n",
+        "description": "Makes the window a target, `jsmusicdb:<clientId>`, for its own\naccount, since 8.2.0. JSMusicDB calls it from the installed app\nonly, when _Play here from other devices_ is on, and again when the\nname changes. The account's windows get `playback.target-added` or\n`playback.target-updated`.\n\nThe client id must have an open event stream of the same account\n(`GET /stream?clientId=…`); otherwise `409`. The target goes 30\nseconds after the window's last stream closed, so a reload or a\nshort network gap doesn't drop it.\n\nSince 8.3.0 the window renews its registration at least every 30\nseconds, as a heartbeat: the server removes a window it hasn't heard\nfrom (a registration or a report) in 90 seconds, also one whose\nstream looks open but went away without closing.\n",
         "security": [
           {
             "BearerJwt": []
@@ -1077,6 +1077,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
           }
         ],
         "requestBody": {
@@ -1145,6 +1148,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
           }
         ],
         "responses": {
@@ -1190,6 +1196,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
           }
         ],
         "responses": {
@@ -1235,6 +1244,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
           }
         ],
         "responses": {
@@ -1281,6 +1293,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
           }
         ],
         "requestBody": {
@@ -1340,6 +1355,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
           }
         ],
         "requestBody": {
@@ -1399,6 +1417,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
           }
         ],
         "responses": {
@@ -1446,6 +1467,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
           }
         ],
         "requestBody": {
@@ -1502,6 +1526,9 @@
           },
           {
             "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
           },
           {
             "name": "since",
@@ -2528,6 +2555,15 @@
           "example": "Android%20phone"
         }
       },
+      "ClientIdHeader": {
+        "name": "X-Client-Id",
+        "in": "header",
+        "required": false,
+        "description": "The client id of the JSMusicDB window that sends the call, since\n8.3.0. A controlled window gets it as `fromTargetId`, so it doesn't\noffer to play back on the window that plays on it.\n",
+        "schema": {
+          "$ref": "#/components/schemas/ClientId"
+        }
+      },
       "ClientIdPath": {
         "name": "clientId",
         "in": "path",
@@ -3077,6 +3113,36 @@
             "items": {
               "$ref": "#/components/schemas/PlaybackQueueItem"
             }
+          },
+          "playlist": {
+            "$ref": "#/components/schemas/PlaybackHandoverPlaylist"
+          }
+        }
+      },
+      "PlaybackHandoverPlaylist": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The controller's whole playlist, for a JSMusicDB window (8.3.0): the\ntracks' `metadata.id` in the order they play, and where the current\none is. The server passes it on in `playback.command` and plays only\nfrom `next` itself; other targets ignore it.\n",
+        "required": [
+          "trackIds",
+          "index"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "The Gathering • Souvenirs"
+          },
+          "trackIds": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "type": "string"
+            }
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -3214,6 +3280,9 @@
             "items": {
               "$ref": "#/components/schemas/PlaybackQueueItem"
             }
+          },
+          "playlist": {
+            "$ref": "#/components/schemas/PlaybackHandoverPlaylist"
           }
         },
         "examples": [
@@ -3516,17 +3585,27 @@
           },
           "type": {
             "type": "string",
+            "description": "`next` (8.3.0): the tracks after the current one changed, with\n`next` and, when the controller sent it, `playlist`.\n",
             "enum": [
               "load",
               "play",
               "pause",
               "stop",
-              "seek"
+              "seek",
+              "next"
             ]
           },
           "from": {
             "type": "string",
             "description": "The `X-Client-Name` of the call that caused the command; left\nout when it had none.\n"
+          },
+          "fromTargetId": {
+            "type": "string",
+            "description": "The target of the window that sent the command, from its\n`X-Client-Id` (8.3.0): the window doesn't offer to play back on\nit.\n",
+            "example": "jsmusicdb:p9Xc2LmQ"
+          },
+          "playlist": {
+            "$ref": "#/components/schemas/PlaybackHandoverPlaylist"
           },
           "mediaPath": {
             "type": "string",
@@ -3543,7 +3622,7 @@
           "next": {
             "type": "array",
             "maxItems": 3,
-            "description": "For `load`: the `metadata.id` of the upcoming tracks, as far as\nthe server knows them.\n",
+            "description": "For `load` and `next`: the `metadata.id` of the upcoming tracks,\nas far as the server knows them.\n",
             "items": {
               "type": "string"
             }

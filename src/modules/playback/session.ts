@@ -2,7 +2,7 @@
 // device reports once a second, and the log of what it played.
 import type { components } from "../../generated/openapi/schema.d.ts";
 import { PlaybackError } from "./errors.ts";
-import { playsType, type NextTrack, type Renderer, type Transport } from "./renderer.ts";
+import { playsType, type HandoverPlaylist, type NextTrack, type Renderer, type Transport } from "./renderer.ts";
 
 /** The upcoming track, as a device's screen shows it. */
 function nextTrack(item: QueueItem | undefined): NextTrack | undefined {
@@ -97,16 +97,19 @@ export class PlaybackSession {
   async load(request: LoadRequest): Promise<LoadResponse> {
     const next = request.next ?? [];
     this.#checkFormats([request, ...next]);
-    await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true, next);
+    await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true, next, request.playlist);
     this.#next = [...next];
     return { targetId: this.#options.targetId, mediaId: this.#current?.mediaId ?? "", state: this.#state.transport };
   }
 
-  setNext(next: QueueItem[]): void {
+  setNext(next: QueueItem[], playlist?: HandoverPlaylist): void {
     this.#checkFormats(next);
     this.#next = [...next];
+    if (!this.#current) return;
     // the screen is a nicety: a device that misses it plays on all the same
-    if (this.#current) this.#renderer.setNext?.(nextTrack(next[0])).catch(() => {});
+    this.#renderer.setNext?.(nextTrack(next[0])).catch(() => {});
+    // one that moves on by itself does so from the newest list; else the server loads it
+    this.#renderer.setUpcoming?.(next.map((item) => item.metadata.id), playlist).catch(() => {});
   }
 
   async play(): Promise<void> {
@@ -186,7 +189,7 @@ export class PlaybackSession {
     }
   }
 
-  async #start(item: QueueItem, positionMs: number, autoplay: boolean, upcoming: QueueItem[]): Promise<void> {
+  async #start(item: QueueItem, positionMs: number, autoplay: boolean, upcoming: QueueItem[], playlist?: HandoverPlaylist): Promise<void> {
     let media: { id: string; token: string };
     try {
       media = await this.#options.createMedia(item.source.path);
@@ -216,6 +219,7 @@ export class PlaybackSession {
       ...(upcoming[0] !== undefined && { next: nextTrack(upcoming[0]) }),
       trackId: item.metadata.id,
       nextTrackIds: upcoming.map((next) => next.metadata.id),
+      ...(playlist !== undefined && { playlist }),
     };
     const offset = startMs + positionMs;
     if (renderer.start) {
@@ -279,6 +283,7 @@ export class PlaybackSession {
     try {
       const status = await this.#renderer.status();
       this.#failures = 0;
+      if (status.trackId !== undefined && (await this.#followed(status.trackId))) return;
       await this.#observe(status.transport, status.positionMs, status.durationMs);
     } catch (error) {
       this.#failures++;
@@ -353,6 +358,42 @@ export class PlaybackSession {
         ...(current.durationMs !== undefined && { durationMs: current.durationMs }),
       });
     }
+  }
+
+  /**
+   * The renderer moved on to the next track by itself, without a gap, as a
+   * JSMusicDB window does: the session follows, without loading it again.
+   * True when it did; a track it doesn't know is no reason to.
+   */
+  async #followed(trackId: string): Promise<boolean> {
+    const current = this.#current;
+    const next = this.#next[0];
+    if (!current || trackId === current.item.metadata.id || next?.metadata.id !== trackId) return false;
+    let media: { id: string; token: string };
+    try {
+      media = await this.#options.createMedia(next.source.path);
+    } catch {
+      return false;
+    }
+    this.#finishCurrent();
+    this.#options.publish("playback.ended", { mediaId: current.mediaId, trackId: current.item.metadata.id });
+    this.#next.shift();
+    const startMs = next.source.segment?.startMs ?? 0;
+    const endMs = next.source.segment?.endMs;
+    const durationMs = endMs !== undefined ? endMs - startMs : next.metadata.durationMs;
+    const following: Current = { item: next, mediaId: media.id, token: media.token, startMs, seenPlaying: false, playedMs: 0 };
+    if (endMs !== undefined) following.endMs = endMs;
+    if (durationMs !== undefined) following.durationMs = durationMs;
+    this.#current = following;
+    this.#renderer.followed?.({ trackId, ...(next.source.segment !== undefined && { segment: { startMs, endMs } }) });
+    this.#setState({
+      transport: "transitioning",
+      mediaId: media.id,
+      trackId,
+      positionMs: 0,
+      ...(durationMs !== undefined && { durationMs }),
+    });
+    return true;
   }
 
   /** The current track ended: log it, say so, and play the next one. */

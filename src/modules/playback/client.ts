@@ -2,7 +2,7 @@
 // its event stream, and the window answers and reports its state over HTTP.
 import type { components } from "../../generated/openapi/schema.d.ts";
 import { PlaybackError } from "./errors.ts";
-import type { Capabilities, Renderer, RendererMedia, RendererStatus, RendererVolume } from "./renderer.ts";
+import type { Capabilities, HandoverPlaylist, Renderer, RendererMedia, RendererStatus, RendererVolume } from "./renderer.ts";
 
 type Schemas = components["schemas"];
 export type ClientReport = Schemas["PlaybackClientReport"];
@@ -39,6 +39,8 @@ export class ClientRenderer implements Renderer {
   #startMs = 0;
   /** The name of the window that sent the last command, for the pill. */
   controller: string | undefined;
+  /** That window's target, so the window doesn't offer to play back on it. */
+  controllerTargetId: string | undefined;
 
   constructor(options: ClientRendererOptions) {
     this.#options = options;
@@ -69,6 +71,7 @@ export class ClientRenderer implements Renderer {
         segment: { startMs: media.segment.startMs, ...(media.segment.endMs !== undefined && { endMs: media.segment.endMs }) },
       }),
       ...(media.nextTrackIds !== undefined && media.nextTrackIds.length > 0 && { next: media.nextTrackIds.slice(0, 3) }),
+      ...(media.playlist !== undefined && { playlist: media.playlist }),
       positionMs: Math.max(0, positionMs - this.#startMs),
       autoplay,
     });
@@ -90,6 +93,20 @@ export class ClientRenderer implements Renderer {
     return this.#command({ type: "seek", positionMs: Math.max(0, positionMs - this.#startMs) });
   }
 
+  /** The window moves on by itself, from the newest list. */
+  setUpcoming(nextTrackIds: string[], playlist: HandoverPlaylist | undefined): Promise<void> {
+    return this.#command({
+      type: "next",
+      next: nextTrackIds.slice(0, 3),
+      ...(playlist !== undefined && { playlist }),
+    });
+  }
+
+  /** Its report is of the new track already: only where that track starts in its file changed. */
+  followed(media: Pick<RendererMedia, "trackId" | "segment">): void {
+    this.#startMs = media.segment?.startMs ?? 0;
+  }
+
   async setVolume(): Promise<void> {
     throw new PlaybackError("UNSUPPORTED_OPERATION", "A JSMusicDB window keeps its own volume.");
   }
@@ -105,6 +122,7 @@ export class ClientRenderer implements Renderer {
     const moved = positionMs === undefined ? undefined : Math.min(positionMs + since, durationMs ?? Infinity);
     return {
       transport,
+      ...(this.#state.trackId !== undefined && { trackId: this.#state.trackId }),
       ...(moved !== undefined && { positionMs: this.#startMs + moved }),
       ...(durationMs !== undefined && { durationMs: this.#startMs + durationMs }),
     };
@@ -149,6 +167,7 @@ export class ClientRenderer implements Renderer {
         ...command,
         requestId,
         ...(this.controller !== undefined && { from: this.controller }),
+        ...(this.controllerTargetId !== undefined && { fromTargetId: this.controllerTargetId }),
       });
       if (sent) return;
       clearTimeout(timer);

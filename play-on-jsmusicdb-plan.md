@@ -48,7 +48,13 @@ phone (controller)                 node-mp3stream                     desktop ap
 2. The server adds the target `jsmusicdb:k1` and tells that account's
    windows (`playback.target-added`). It removes it 30 seconds after the
    window's last event stream closed, so a reload or a short network gap
-   doesn't drop it.
+   doesn't drop it. A window that closes, or turns the setting off, goes
+   at once or within those 30 seconds. One that drops off the network
+   without closing its stream (lost Wi-Fi, a suspended laptop) stays until
+   the server's TCP stack gives up on the connection: up to about 15
+   minutes with Linux's defaults. Commands to it fail after 5 seconds
+   meanwhile. A heartbeat from the window would bring that down; not
+   built.
 3. A controller loads a track as on a TV. The session calls
    `ClientRenderer.load`, which sends `playback.command` with a `requestId`
    to window k1 only, and waits up to 5 seconds for the answer.
@@ -192,10 +198,11 @@ None at the moment.
 
 ## Left from remote playback
 
-- Publish the JSMusicDB Cast receiver (app `9217E5EF`) and make it
-  node-mp3stream's default. On the Google TV Streamer the test launch
-  answers `NOT_FOUND` although the device is _Ready for testing_ and usage
-  & diagnostics is on.
+- Make the JSMusicDB Cast receiver (app `9217E5EF`) node-mp3stream's
+  default. It is published, and Google's app lookup
+  (`clients3.google.com/cast/chromecast/device/app?a=9217E5EF`) serves it,
+  but 30 minutes after publishing the Google TV Streamer still answered
+  `NOT_FOUND`: to try again after a reboot of the TV.
 - Seeking in a long file on a real Cast device.
 - Safari on iOS may not start the silent loop.
 - Nice to have: ReplayGain on the Cast receiver.
