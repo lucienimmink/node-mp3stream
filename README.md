@@ -128,7 +128,7 @@ The network has to let the devices in:
   of `-p 16882:16882`), and set `RENDERER_BASE_URL` to the host's address.
 
 Cast devices whose volume is fixed, such as a TV streamer, report no volume
-control; their volume is the TV's. See `remote-playback-plan.md` for the design.
+control; their volume is the TV's.
 
 ## About SSL
 
