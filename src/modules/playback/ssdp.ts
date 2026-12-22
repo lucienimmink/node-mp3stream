@@ -1,5 +1,8 @@
-// Finding DLNA renderers: an SSDP search on the local network, and the
-// device description each one points to.
+// Finding DLNA renderers: an SSDP search on the local network, the
+// announcements devices make themselves, and the device description each
+// one points to. The answers to a search come back by unicast, which a
+// firewall or the network may drop; the announcements go to the multicast
+// group, which gets through where the search doesn't (as on a NAS).
 import dgram from "node:dgram";
 import { xmlBlocks, xmlText } from "./xml.ts";
 
@@ -30,6 +33,76 @@ export function parseSsdpResponse(text: string): SsdpResponse | undefined {
   if (usn) response.usn = usn;
   if (st) response.st = st;
   return response;
+}
+
+/** A device that says it is there (`ssdp:alive`) or leaves (`ssdp:byebye`). */
+export interface SsdpAnnouncement {
+  alive: boolean;
+  /** The device's own id, from the USN: `uuid:…`. */
+  udn: string;
+  nt: string;
+  /** Only when alive. */
+  location?: string;
+  /** How long it stays valid, in seconds, from CACHE-CONTROL. */
+  maxAgeS?: number;
+}
+
+/** Reads a NOTIFY; undefined when it is not one, or has no device id. */
+export function parseSsdpNotify(text: string): SsdpAnnouncement | undefined {
+  const [request, ...lines] = text.split(/\r?\n/);
+  if (!request || !/^NOTIFY \* HTTP\/1\.[01]/i.test(request)) return undefined;
+  const headers = new Map<string, string>();
+  for (const line of lines) {
+    const colon = line.indexOf(":");
+    if (colon > 0) headers.set(line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim());
+  }
+  const udn = headers.get("usn")?.split("::")[0];
+  const nt = headers.get("nt");
+  const nts = headers.get("nts")?.toLowerCase();
+  if (!udn?.startsWith("uuid:") || !nt || (nts !== "ssdp:alive" && nts !== "ssdp:byebye")) return undefined;
+  const announcement: SsdpAnnouncement = { alive: nts === "ssdp:alive", udn, nt };
+  const location = headers.get("location");
+  if (announcement.alive && location) announcement.location = location;
+  const maxAge = /max-age\s*=\s*(\d+)/i.exec(headers.get("cache-control") ?? "")?.[1];
+  if (maxAge) announcement.maxAgeS = Number(maxAge);
+  return announcement;
+}
+
+/**
+ * Listens for the announcements on the multicast group, on port 1900 next
+ * to any other UPnP software. Returns a function to stop; when the port
+ * can't be shared, it listens to nothing and says so once.
+ */
+export function listenSsdp(onAnnouncement: (announcement: SsdpAnnouncement) => void, onError?: (error: Error) => void): () => void {
+  const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    try {
+      socket.close();
+    } catch {
+      // closed already
+    }
+  };
+  socket.on("message", (message) => {
+    const announcement = parseSsdpNotify(message.toString("utf8"));
+    if (announcement) onAnnouncement(announcement);
+  });
+  socket.on("error", (error) => {
+    close();
+    onError?.(error);
+  });
+  socket.bind(SSDP_PORT, () => {
+    try {
+      socket.addMembership(SSDP_ADDRESS);
+    } catch (error) {
+      close();
+      onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+  socket.unref();
+  return close;
 }
 
 /** Sends an M-SEARCH and collects the answers for `timeoutMs`, one per location. */

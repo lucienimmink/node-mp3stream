@@ -82,6 +82,9 @@ the app only acts as a remote control. Every signed-in account can see and
 control every device.
 
 The server looks for devices when it starts and every 5 minutes after that.
+It also listens for DLNA devices announcing themselves on UDP port 1900, so
+a renderer that starts shows up within moments, also where the network or a
+firewall drops the answers to its search, as on some NAS setups.
 It turns down files a device can't play before sending them to it; there is no
 transcoding. Cast devices play MP3, AAC/M4A, FLAC up to 96 kHz/24-bit, Opus,
 Vorbis and WAV; an ALAC file in an M4A fails to load on them.

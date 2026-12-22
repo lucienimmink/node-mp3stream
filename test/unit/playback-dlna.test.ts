@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { DlnaRenderer, didlLite, formatUpnpTime, parseProtocolInfo, parseUpnpTime } from "../../src/modules/playback/dlna.ts";
 import { PlaybackError } from "../../src/modules/playback/errors.ts";
 import { normalizeMimeType, playsType } from "../../src/modules/playback/renderer.ts";
-import { fetchDeviceDescription, parseDeviceDescription, parseSsdpResponse } from "../../src/modules/playback/ssdp.ts";
+import { fetchDeviceDescription, parseDeviceDescription, parseSsdpNotify, parseSsdpResponse } from "../../src/modules/playback/ssdp.ts";
+import { announcedLocations, forgetAnnouncements, PlaybackService, rememberAnnouncement } from "../../src/modules/playback/service.ts";
 import { escapeXml, unescapeXml, xmlText } from "../../src/modules/playback/xml.ts";
 import { startFakeDlna } from "../helpers/fakeDlna.ts";
 
@@ -130,4 +131,74 @@ test("a refusal is a UPnP error, and a device that does not answer times out", a
   } finally {
     await fake.close();
   }
+});
+
+const notify = (nts: string, nt: string, extra = "") =>
+  "NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nCACHE-CONTROL: max-age=1800\r\n" +
+  "LOCATION: http://192.168.1.17:49494/description.xml\r\n" +
+  `NT: ${nt}\r\nNTS: ${nts}\r\nUSN: uuid:GMediaRender-1_0-000-000-002::${nt}\r\n${extra}\r\n`;
+
+test("an SSDP announcement gives the device, its type and how long it counts", () => {
+  assert.deepEqual(parseSsdpNotify(notify("ssdp:alive", "urn:schemas-upnp-org:device:MediaRenderer:1")), {
+    alive: true,
+    udn: "uuid:GMediaRender-1_0-000-000-002",
+    nt: "urn:schemas-upnp-org:device:MediaRenderer:1",
+    location: "http://192.168.1.17:49494/description.xml",
+    maxAgeS: 1800,
+  });
+  const gone = parseSsdpNotify(notify("ssdp:byebye", "upnp:rootdevice"));
+  assert.equal(gone?.alive, false);
+  assert.equal(gone?.location, undefined);
+  // an answer to a search, or a search itself, is no announcement
+  assert.equal(parseSsdpNotify("HTTP/1.1 200 OK\r\nLOCATION: http://x/\r\n\r\n"), undefined);
+  assert.equal(parseSsdpNotify("M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"), undefined);
+});
+
+test("an announced renderer counts until it leaves or its max-age runs out", (t) => {
+  forgetAnnouncements();
+  t.after(forgetAnnouncements);
+  const renderer = (nts: string) => parseSsdpNotify(notify(nts, "urn:schemas-upnp-org:device:MediaRenderer:1"))!;
+  // the other types it announces, and other devices such as a router, don't count
+  assert.equal(rememberAnnouncement(parseSsdpNotify(notify("ssdp:alive", "upnp:rootdevice"))!, 0), false);
+  assert.deepEqual(announcedLocations(0), []);
+  // new: a change
+  assert.equal(rememberAnnouncement(renderer("ssdp:alive"), 0), true);
+  // the same again: none
+  assert.equal(rememberAnnouncement(renderer("ssdp:alive"), 1000), false);
+  assert.deepEqual(announcedLocations(1000), ["http://192.168.1.17:49494/description.xml"]);
+  // 30 minutes after the last one, it no longer counts
+  assert.deepEqual(announcedLocations(1000 + 1800 * 1000), []);
+  rememberAnnouncement(renderer("ssdp:alive"), 0);
+  assert.equal(rememberAnnouncement(renderer("ssdp:byebye"), 10), true);
+  assert.deepEqual(announcedLocations(10), []);
+});
+
+test("a device that announces itself starts a round of discovery", async () => {
+  let rounds = 0;
+  let announce = () => {};
+  let watching = true;
+  const service = new PlaybackService({
+    discover: async () => {
+      rounds++;
+      return [];
+    },
+    watch: (changed) => {
+      announce = changed;
+      return () => (watching = false);
+    },
+  });
+  service.start(60_000);
+  await service.discover();
+  assert.equal(rounds, 1);
+  announce();
+  await service.discover();
+  assert.equal(rounds, 2);
+  // one while a round runs comes right after it
+  const running = service.discover();
+  announce();
+  await running;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(rounds, 4);
+  service.stop();
+  assert.equal(watching, false);
 });

@@ -11,7 +11,7 @@ import { PlaybackError } from "./errors.ts";
 import type { Renderer } from "./renderer.ts";
 import { PlaybackSession } from "./session.ts";
 import { searchCast } from "./mdns.ts";
-import { fetchDeviceDescription, searchSsdp } from "./ssdp.ts";
+import { fetchDeviceDescription, listenSsdp, searchSsdp, type SsdpAnnouncement } from "./ssdp.ts";
 
 export type PlaybackTarget = components["schemas"]["PlaybackTarget"];
 
@@ -41,6 +41,12 @@ interface Entry {
 export interface PlaybackServiceOptions {
   /** Finds the devices on the network; each round of discovery calls it. */
   discover: () => Promise<Discovered[]>;
+  /**
+   * Watches for devices that announce themselves, from start: calls back
+   * when one comes or goes, for a round of discovery now. Returns a function
+   * to stop.
+   */
+  watch?: (changed: () => void) => () => void;
   publish?: (event: string, data: object, targetId?: string) => void;
   pollMs?: number;
 }
@@ -50,6 +56,9 @@ export class PlaybackService {
   readonly #entries = new Map<string, Entry>();
   #discovering: Promise<void> | undefined;
   #timer: NodeJS.Timeout | undefined;
+  #unwatch: (() => void) | undefined;
+  /** A round asked for while one runs: it runs after, to see the newest. */
+  #again = false;
 
   constructor(options: PlaybackServiceOptions) {
     this.#options = options;
@@ -84,17 +93,31 @@ export class PlaybackService {
     void this.discover();
     this.#timer = setInterval(() => void this.discover(), intervalMs);
     this.#timer.unref();
+    this.#unwatch = this.#options.watch?.(() => this.#rediscover());
   }
 
   stop(): void {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
+    this.#unwatch?.();
+    this.#unwatch = undefined;
     for (const entry of this.#entries.values()) entry.session.dispose();
+  }
+
+  /** A device came or went: a round now, or right after the one that runs. */
+  #rediscover(): void {
+    if (this.#discovering) this.#again = true;
+    else void this.discover();
   }
 
   /** One round of discovery; a round asked for while one runs joins it. */
   discover(): Promise<void> {
-    this.#discovering ??= this.#discoverRound().finally(() => (this.#discovering = undefined));
+    this.#discovering ??= this.#discoverRound().finally(() => {
+      this.#discovering = undefined;
+      if (!this.#again) return;
+      this.#again = false;
+      void this.discover();
+    });
     return this.#discovering;
   }
 
@@ -187,10 +210,59 @@ export async function albumArtUrl(
   return undefined;
 }
 
-/** The DLNA renderers on the network, by SSDP. */
+/** How long an announcement counts without a max-age: UPnP's least is 30 minutes. */
+const DEFAULT_MAX_AGE_S = 1800;
+
+/** The renderers that announced themselves, by device id, until their max-age runs out. */
+const announced = new Map<string, { location: string; expiresAt: number }>();
+
+/**
+ * Keeps or forgets a device by its announcement. True when that changes
+ * which devices there are: a new one, one at a new address, or one that left.
+ */
+export function rememberAnnouncement(announcement: SsdpAnnouncement, now = Date.now()): boolean {
+  const known = announced.get(announcement.udn);
+  if (!announcement.alive) return announced.delete(announcement.udn);
+  // a device announces each of its types: only its renderer counts
+  if (!/:device:MediaRenderer:/i.test(announcement.nt) || !announcement.location) return false;
+  announced.set(announcement.udn, {
+    location: announcement.location,
+    expiresAt: now + (announcement.maxAgeS ?? DEFAULT_MAX_AGE_S) * 1000,
+  });
+  return known?.location !== announcement.location;
+}
+
+/** The addresses of the announced renderers that still count. */
+export function announcedLocations(now = Date.now()): string[] {
+  for (const [udn, device] of announced) if (device.expiresAt <= now) announced.delete(udn);
+  return [...announced.values()].map((device) => device.location);
+}
+
+/** For tests: forgets every announcement. */
+export function forgetAnnouncements(): void {
+  announced.clear();
+}
+
+/** Listens for renderers that announce themselves; `changed` when one comes or goes. */
+export function watchDlna(changed: () => void): () => void {
+  let warned = false;
+  return listenSsdp(
+    (announcement) => {
+      if (rememberAnnouncement(announcement)) changed();
+    },
+    (error) => {
+      if (warned) return;
+      warned = true;
+      logger.warn(`Listening for DLNA announcements failed, searching only: ${error.message}`);
+    },
+  );
+}
+
+/** The DLNA renderers on the network: those that answer a search, and those that announced themselves. */
 export async function discoverDlna(): Promise<Discovered[]> {
   const responses = await searchSsdp();
-  const devices = await Promise.allSettled(responses.map((response) => fetchDeviceDescription(response.location)));
+  const locations = new Set([...responses.map((response) => response.location), ...announcedLocations()]);
+  const devices = await Promise.allSettled([...locations].map((location) => fetchDeviceDescription(location)));
   const found = new Map<string, Discovered>();
   for (const result of devices) {
     if (result.status !== "fulfilled" || !result.value) continue;
@@ -261,6 +333,7 @@ export const remotePlaybackEnabled = (): boolean => process.env.REMOTE_PLAYBACK 
 export function getPlaybackService(): PlaybackService {
   service ??= new PlaybackService({
     discover: discoverAll,
+    watch: watchDlna,
     publish: (event, data, targetId) => void publishSse(event, data, undefined, targetId),
   });
   return service;
