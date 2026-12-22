@@ -1,7 +1,37 @@
 # Node MP3-Stream
 
-A simple mp3 streamer/webserver written in TypeScript with Hono. Run the server with [Node.js](https://nodejs.org/en/). Library scanning and uploads also require Python 3 and the `mutagen` Python package (`python -m pip install mutagen`); the Docker image installs these scanner requirements.
-To play music please browse to [JSMusicDB](https://www.jsmusicdb.com) and provide credentials as you setup using the instructions below.
+The music server behind [JSMusicDB](https://www.jsmusicdb.com). It keeps your
+music collection on your own machine or NAS and serves it to the JSMusicDB app,
+which you sign in to with an account on this server.
+
+It does:
+
+- **Streaming.** MP3, FLAC, M4A, Ogg Vorbis and the other formats the scanner
+  reads, including albums in one file split by a cue sheet. Album art is served
+  too.
+- **Library scanning.** It uses [scanner.py](https://github.com/lucienimmink/scanner.py)
+  to read the tags, scans again only the folders that changed, and looks up
+  missing MusicBrainz IDs.
+- **Accounts.** Sign in with JWT access tokens and refresh tokens that rotate.
+  Accounts are managed from the command line.
+- **Remote playback.** Play on DLNA renderers and Google Cast devices on your
+  network, or on another JSMusicDB app signed in to the same account.
+- **Uploads.** Add files to the collection from the app. They are tagged and
+  named with a foobar2000 pattern, and a replaced file is kept for 30 days.
+- **Plugins.** It stores and serves JSMusicDB plugins, but never runs their
+  code.
+- **Live events.** A server-sent event stream (`/stream`) tells open apps about
+  scan progress, plugin changes and playback.
+- **Logs and telemetry.** It writes log files that rotate, and can send traces
+  and logs to an OpenTelemetry collector such as Grafana LGTM. JSMusicDB's own
+  reports go there too.
+
+The HTTP API is described in OpenAPI in [api-spec/openapi.yaml](api-spec/openapi.yaml).
+
+The server is written in TypeScript with [Hono](https://hono.dev) and runs on
+[Node.js](https://nodejs.org/en/). Library scanning and uploads also need
+Python 3 with the `mutagen` package (`python -m pip install mutagen`). The
+Docker image already includes them.
 
 ## Install
 
@@ -11,9 +41,26 @@ then
 
 `pnpm install --frozen-lockfile`
 
+## Configuration
+
+Settings are read from `.env` in the project folder, or from the environment.
+
+| Setting             | Default                          | What it does                                    |
+| ------------------- | -------------------------------- | ----------------------------------------------- |
+| `PORT`              | `16882`                          | The port the server listens on                  |
+| `MUSICPATH`         |                                  | The folder with your music                      |
+| `MUSICDB`           | `./public/data`                  | Where the collection and scan state are kept    |
+| `JWT_SECRET`        | generated                        | Signing key shared between instances            |
+| `PYTHON_EXECUTABLE` | `python3` (`python` on Windows)  | The Python that runs the scanner                |
+| `USERS_DB`          | `public/data/secure/users.db`    | The accounts database                           |
+| `PLUGINS_DIR`       | `public/data/plugins`            | Where plugins are kept                          |
+
+Settings for [remote playback](#remote-playback), [uploads](#uploads) and
+[telemetry](#logs-and-telemetry) are described in their own sections.
+
 ## Run
 
-`pnpm start`
+`pnpm start` (or `pnpm dev` to restart when a file changes)
 
 The JWT signing key is generated and persisted in `public/data/secure/jwt-secret`.
 Set `JWT_SECRET` (at least 32 characters) when multiple instances need to share tokens.
@@ -106,8 +153,8 @@ Settings:
 - `CAST_DEBUG=true` shows the JSMusicDB receiver's debug overlay on the TV:
   load errors and a sound level meter.
 
-Devices fetch music over plain HTTP; with `USESSL=true` they will most likely
-refuse the server's certificate.
+Devices fetch music over plain HTTP from the server's own port, not through
+a reverse proxy.
 
 The network has to let the devices in:
 
@@ -158,10 +205,18 @@ The app that plays gets the whole playlist and moves on to the next track by
 itself, without a gap; the server follows it. The app that controls it
 can't be picked there in turn.
 
-## About SSL
+## HTTPS
 
-In `config.json` you can point to the certificate and the key used for SSL. Please update the paths manually. Most likely these files can only be read by the root user, if so restart the app as root.
-You have to make sure that the cert and key are up-to-date and valid.
+The server only speaks plain HTTP. Put it behind a reverse proxy, such as
+nginx, Caddy, Traefik or the one in Synology DSM, to serve it over HTTPS. The
+proxy has to pass the `Host` header (or `X-Forwarded-Host`) and
+`X-Forwarded-Proto`, so that the server hands out `https` addresses for the
+music. Otherwise the browser blocks them as mixed content. Keep the proxy's
+timeouts long, or turn them off, for `/stream`, the event stream, and for
+large uploads.
+
+[Remote playback](#remote-playback) devices skip the proxy and fetch music over
+HTTP from the server's port.
 
 ## Docker
 

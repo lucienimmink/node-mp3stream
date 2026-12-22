@@ -97,6 +97,20 @@ test("media resource accepts a Windows-style library path", async () => {
 
     assert.equal(response.status, 201);
     assert.match((await response.json()).url, /\/api\/media\/[A-Za-z0-9_-]+$/);
+
+    const proxied = await app.request("/api/media", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Host: "127.0.0.1:16882",
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "music.example.org",
+      },
+      body: JSON.stringify({ path: "Epica\\Album\\track.flac", purpose: "browser" }),
+    });
+    assert.equal(proxied.status, 201);
+    assert.match((await proxied.json()).url, /^https:\/\/music\.example\.org\/api\/media\//);
   } finally {
     if (previousMusicPath === undefined) delete process.env.MUSICPATH;
     else process.env.MUSICPATH = previousMusicPath;

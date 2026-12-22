@@ -139,8 +139,7 @@ export function firstPrivateIPv4(interfaces = os.networkInterfaces()): string | 
 export function rendererBaseUrl(): string {
   const configured = process.env.RENDERER_BASE_URL?.trim();
   if (configured) return configured.replace(/\/+$/, "");
-  const protocol = process.env.USESSL === "true" ? "https" : "http";
-  return `${protocol}://${firstPrivateIPv4() ?? "localhost"}:${process.env.PORT || 16882}`;
+  return `http://${firstPrivateIPv4() ?? "localhost"}:${process.env.PORT || 16882}`;
 }
 
 export function mimeTypeOf(filePath: string): string {

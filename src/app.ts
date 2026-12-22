@@ -2,7 +2,6 @@ import dotenv from "dotenv";
 dotenv.config();
 
 import fs from "node:fs";
-import https from "node:https";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Readable } from "node:stream";
@@ -167,8 +166,13 @@ app.post(
     try {
       const resource = await createMediaResource(body.path, body.purpose);
       trace.getActiveSpan()?.setAttribute("media.id", resource.id);
-      const protocol = process.env.USESSL === "true" ? "https" : "http";
-      const host = c.req.header("host") || `localhost:${process.env.PORT || 16882}`;
+      // behind a reverse proxy that handles TLS, the browser came in over https
+      const forwardedProto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+      const protocol = forwardedProto === "https" ? "https" : "http";
+      const host =
+        c.req.header("x-forwarded-host")?.split(",")[0]?.trim() ||
+        c.req.header("host") ||
+        `localhost:${process.env.PORT || 16882}`;
       // a device on the network can't use the Host the browser came through
       const base = body.purpose === "renderer" ? rendererBaseUrl() : `${protocol}://${host}`;
       return c.json({
@@ -800,30 +804,9 @@ export const startup = () => {
   );
   const port = Number(process.env.PORT || 16882);
   if (!doKeysExist()) void generateKeys();
-  if (process.env.USESSL === "true") {
-    serve(
-      {
-        fetch: app.fetch,
-        port,
-        createServer: https.createServer,
-        serverOptions: {
-          key: fs.readFileSync(process.env.SSLKEY ?? "", "utf8"),
-          cert: fs.readFileSync(process.env.SSLCERT ?? "", "utf8"),
-        },
-      },
-      (address) => {
-        logger.info(
-          `node mp3stream ${pkg.version} is set-up and running in HTTPS mode on port ${address.port}`
-        );
-      }
-    );
-  } else {
-    serve({ fetch: app.fetch, port }, (address) => {
-      logger.info(
-        `node mp3stream ${pkg.version} is set-up and running in HTTP mode on port ${address.port}`
-      );
-    });
-  }
+  serve({ fetch: app.fetch, port }, (address) => {
+    logger.info(`node mp3stream ${pkg.version} is set-up and running on port ${address.port}`);
+  });
 };
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) startup();

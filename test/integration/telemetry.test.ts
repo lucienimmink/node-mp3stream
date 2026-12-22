@@ -97,7 +97,6 @@ before(async () => {
     env: {
       ...process.env,
       PORT: String(port),
-      USESSL: "false",
       JWT_SECRET: jwtSecret,
       MUSICPATH: musicRoot,
       MUSICDB: directory,
