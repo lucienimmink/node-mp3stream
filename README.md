@@ -79,7 +79,8 @@ Google's Default Media Receiver, or the JSMusicDB receiver with
 An app like JSMusicDB lists them and tells the
 server what to play; the device fetches the music from the server itself, so
 the app only acts as a remote control. Every signed-in account can see and
-control every device.
+control every device; another JSMusicDB app is only for its own account (see
+[Playing on another JSMusicDB app](#playing-on-another-jsmusicdb-app)).
 
 The server looks for devices when it starts and every 5 minutes after that.
 It also listens for DLNA devices announcing themselves on UDP port 1900, so
@@ -130,11 +131,21 @@ The network has to let the devices in:
 Cast devices whose volume is fixed, such as a TV streamer, report no volume
 control; their volume is the TV's.
 
+### Playing on another JSMusicDB app
+
 The JSMusicDB app can also be played on from another JSMusicDB app signed in
 to the same account, so a phone can be the remote for the app on a
-computer. The app that plays fetches the music itself, at the address it uses
-for the server, so this needs no firewall rule, no `RENDERER_BASE_URL` and
-no `--network host`. Only that account sees and controls it.
+computer. Only the installed app takes part, on both sides, not a browser
+tab; it can be turned off in its preferences (_Play here from other
+devices_). The app that plays fetches the music itself, at the address it
+uses for the server, so this needs no firewall rule, no `RENDERER_BASE_URL`
+and no `--network host`. Only that account sees and controls it.
+
+The app shows up when it opens its event stream and registers, and goes 30
+seconds after its last event stream closed, so a reload doesn't drop it. Its
+volume stays with the app itself, not the remote. When someone takes over in
+the app that plays (with the × on its _Controlled from …_ pill, or by
+playing something else there), the remote lets go.
 
 ## About SSL
 

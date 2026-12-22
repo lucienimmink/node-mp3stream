@@ -1,6 +1,7 @@
 # Play on another JSMusicDB
 
-Status: planned. Covers the API spec (node-mp3stream-openapi-spec),
+Status: in progress: the spec (8.2.0) and node-mp3stream (8.1.0) are done;
+JSMusicDB is next. Covers the API spec (node-mp3stream-openapi-spec),
 node-mp3stream and JSMusicDB. Builds on remote playback (Play on, Cast and
 DLNA), which is done; its plan is in the git history
 (`docs/remote-playback-plan.md`, removed after 5.1).
@@ -172,7 +173,7 @@ shows neither.
 
 ## Documentation
 
-- node-mp3stream README: remote playback lists other JSMusicDB windows.
+- node-mp3stream README: remote playback lists other JSMusicDB windows (done).
 - JSMusicDB `docs/DOMAIN.md`: _client id_, a _jsmusicdb_ target.
 - The changelog, and the site's Play on section.
 
