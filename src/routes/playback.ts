@@ -1,9 +1,11 @@
+import { trace } from "@opentelemetry/api";
 import { Hono, type Context } from "hono";
 import { accountName, bearerAuth } from "../middleware/bearerAuth.ts";
 import { validateJsonBody } from "../openapi/validation.ts";
 import createLogger from "../platform/logger.ts";
 import type { ClientReport } from "../playback/client.ts";
 import { PlaybackError } from "../playback/errors.ts";
+import { markFailed } from "../playback/spans.ts";
 import type { HandoverPlaylist } from "../playback/renderer.ts";
 import { getPlaybackService, remotePlaybackEnabled, type ClientRegistration } from "../playback/service.ts";
 import type { LoadRequest, QueueItem } from "../playback/session.ts";
@@ -29,7 +31,12 @@ const playbackRoute = (handler: (c: Context, targetId: string) => Response | Pro
     try {
       return await handler(c, targetId);
     } catch (error) {
+      // on the request's span, with the device's answer in the log, so Grafana shows why;
+      // a window that took the music over is no failure
+      const failed = !(error instanceof PlaybackError && error.code === "TAKEN_OVER");
+      if (failed) markFailed(trace.getActiveSpan(), error);
       if (error instanceof PlaybackError) {
+        if (failed) logger.warn(`Playback on ${forLog(targetId)} failed: ${error.code}: ${error.message}`);
         const body = { error: { code: error.code, message: error.message, ...(targetId && { targetId }) } };
         return c.json(body, error.status as 400 | 404 | 409 | 415 | 422 | 504);
       }

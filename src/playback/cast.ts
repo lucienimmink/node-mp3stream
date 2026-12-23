@@ -6,6 +6,7 @@
 import tls from "node:tls";
 import type { Duplex } from "node:stream";
 import { PlaybackError } from "./errors.ts";
+import { deviceCall } from "./spans.ts";
 import {
   DEFAULT_MEDIA_RECEIVER,
   encodeMessage,
@@ -148,7 +149,11 @@ class CastConnection {
   }
 
   /** Sends a request, and resolves with its answer: the same requestId, or `match`. */
-  async request(destination: string, namespace: string, payload: Payload, { match, timeoutMs = this.#timeoutMs }: { match?: (message: CastMessage) => boolean; timeoutMs?: number } = {}): Promise<CastMessage> {
+  async request(destination: string, namespace: string, payload: Payload, options: { match?: (message: CastMessage) => boolean; timeoutMs?: number } = {}): Promise<CastMessage> {
+    return deviceCall("cast", String(payload.type), this.#address.host, () => this.#request(destination, namespace, payload, options));
+  }
+
+  async #request(destination: string, namespace: string, payload: Payload, { match, timeoutMs = this.#timeoutMs }: { match?: (message: CastMessage) => boolean; timeoutMs?: number }): Promise<CastMessage> {
     await this.#open();
     const requestId = this.#requestId++;
     return new Promise<CastMessage>((resolve, reject) => {

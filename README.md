@@ -330,6 +330,10 @@ gRPC port 4317. For a collector that needs a login, set
 In Grafana, look under Explore: Tempo has one trace per request, with the
 account and the result; Loki has the log lines, each linked to its trace. Audio
 requests are in the trace of the `POST /api/media` that made their address.
+A call to a Cast or DLNA device is a span inside the request that made it, such
+as `dlna SetAVTransportURI` or `cast LOAD`, with the device and how long it took
+to answer. A playback request that failed carries the error code in
+`error.type`, and its log line says what the device answered.
 Tokens, passwords and request bodies are not sent. Account names are, and log
 lines can contain file names.
 
