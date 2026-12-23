@@ -144,15 +144,18 @@ exists, so an old client gets a 404 and not an old collection.
 A scan ends with a lookup of missing MusicBrainz IDs, which writes the
 collection again. `POST /lookup` starts a lookup on its own. `/progress` and
 the `library.scan-progress` event report `scanning`, then `looking-up`, then
-`ready`; the library can be used as soon as the status is `looking-up`. The
+`ready`; the library can be used as soon as the status is `looking-up`.
+While the lookup runs, they also say what it does in `lookup`: indexing the
+canonical data, or the artists and albums done and found, the service asked
+and the one looked up now, and the services left out. The
 first scan with scanner.py 3 reads every file, and its lookup can take up to
 about 50 minutes for a large library.
 
 The IDs come from the
 [MetaBrainz canonical data](https://musicbrainz.org/doc/Canonical_MusicBrainz_data)
 when you extract a dump into `secure/musicbrainz-canonical` in `MUSICDB`
-(`public/data/secure/musicbrainz-canonical` by default): then no request
-goes out. Without it the scanner asks ListenBrainz (with
+(`public/data/secure/musicbrainz-canonical` by default): no request goes
+out for what it has. For the rest, the scanner asks ListenBrainz (with
 `LISTENBRAINZ_TOKEN`), MusicBrainz, then Last.fm (with `LASTFM_API_KEY`), so
 the lookup goes on while MusicBrainz is busy. See the
 [scanner.py README](https://github.com/lucienimmink/scanner.py#musicbrainz-ids).

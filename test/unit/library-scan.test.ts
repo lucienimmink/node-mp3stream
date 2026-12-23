@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -207,6 +207,7 @@ const drivenScanner = `
       const [command, ...rest] = buffer.slice(0, index).split(" ");
       buffer = buffer.slice(index + 1);
       if (command === "progress") fs.writeFileSync(path.join(process.env.MUSICDB, "progress.txt"), rest.join(" "));
+      if (command === "lookup") fs.writeFileSync(path.join(process.env.MUSICDB, "lookup-progress.json"), rest.join(" "));
       if (command === "exit") process.exit(Number(rest[0]));
     }
   });
@@ -312,6 +313,64 @@ test("a lookup runs the scanner with --lookup-only and reports looking-up from t
     runs[0]!.send("exit 0");
     await until(() => getLibraryScanProgress().status === "ready");
     assert.equal(outstanding(), undefined);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("a lookup tells what it does, as the scanner writes it", async () => {
+  const { runs, runtime, until, cleanup } = drivenSetup();
+  try {
+    await startMusicBrainzLookup(runtime);
+    runs[0]!.send("progress lookup:37");
+    runs[0]!.send(`lookup ${JSON.stringify({ step: "indexing", done: 0, total: 3260, found: 0, source: "canonical data" })}`);
+    await until(() => getLibraryScanProgress().lookup !== undefined);
+    assert.deepEqual(getLibraryScanProgress(), {
+      progress: 37,
+      status: "looking-up",
+      lookup: { step: "indexing", done: 0, total: 3260, found: 0, source: "canonical data" },
+    });
+
+    const searching = {
+      step: "searching",
+      done: 812,
+      total: 3260,
+      found: 640,
+      source: "ListenBrainz",
+      current: "Opeth – Damnation",
+      unavailable: ["MusicBrainz"],
+    };
+    runs[0]!.send(`lookup ${JSON.stringify({ ...searching, extra: "not in the spec" })}`);
+    await until(() => getLibraryScanProgress().lookup?.step === "searching");
+    assert.deepEqual(getLibraryScanProgress().lookup, searching);
+
+    // what the spec does not allow is not sent
+    runs[0]!.send(`lookup ${JSON.stringify({ step: "guessing", done: 1, total: 2, found: 0 })}`);
+    await until(() => getLibraryScanProgress().lookup === undefined);
+    runs[0]!.send("lookup not json");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(getLibraryScanProgress().lookup, undefined);
+
+    runs[0]!.send("exit 0");
+    await until(() => getLibraryScanProgress().status === "ready");
+    assert.equal(getLibraryScanProgress().lookup, undefined);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("the lookup progress a stopped scanner left is not sent", async () => {
+  const { runs, runtime, until, cleanup } = drivenSetup();
+  try {
+    mkdirSync(process.env.MUSICDB!, { recursive: true });
+    const file = path.join(process.env.MUSICDB!, "lookup-progress.json");
+    writeFileSync(file, JSON.stringify({ step: "searching", done: 5, total: 9, found: 1 }));
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(file, old, old);
+    await startMusicBrainzLookup(runtime);
+    runs[0]!.send("progress lookup:10");
+    await until(() => getLibraryScanProgress().progress === 10);
+    assert.deepEqual(getLibraryScanProgress(), { progress: 10, status: "looking-up" });
   } finally {
     await cleanup();
   }

@@ -13,7 +13,8 @@ import { forLog, isInside, realpathOrNull, resolveRequestPath } from "../platfor
  * GET /plugins/…, which checks that the plugin is enabled and sets the headers.
  *
  * A few files in public/data are denied too: scanner.py's state (every folder and file
- * name in the library) and lock (host name and process ID), and the scans still to do.
+ * name in the library), lock (host name and process ID) and lookup progress (sent to
+ * signed-in clients through /progress and its event), and the scans still to do.
  *
  * This guard runs before every route. It resolves the request path the way a static file
  * server would (percent-decoding, backslashes, dot segments, symlinks) and answers 404 for
@@ -29,6 +30,8 @@ const deniedFiles = [
   ".scanner-state.json",
   ".scanner-state.json.partial",
   ".scanner.lock",
+  "lookup-progress.json",
+  "lookup-progress.json.partial",
   "scan-pending.json",
 ].map((name) => path.resolve("./public/data", name));
 const logger = createLogger("secure-files");

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "8.4.0",
+    "version": "8.5.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -496,7 +496,7 @@
         ],
         "operationId": "startMusicBrainzLookup",
         "summary": "Look up missing MusicBrainz IDs",
-        "description": "Runs scanner.py with `--lookup-only`: it looks up MusicBrainz IDs\nfor artists and albums that have none, and rewrites the collection.\nIt does not scan.\n\nIt shares the scan queue: one scanner process runs at a time. A\nlookup asked for during a scan waits for it. A lookup asked for\nwhile the scan's own lookup pass runs, or with a lookup already\nwaiting, isn't started again (still `202`).\n\nProgress is reported through `/progress` and through the\n`library.scan-progress` SSE event, with status `looking-up`.\n",
+        "description": "Runs scanner.py with `--lookup-only`: it looks up MusicBrainz IDs\nfor artists and albums that have none, and rewrites the collection.\nIt does not scan.\n\nIt shares the scan queue: one scanner process runs at a time. A\nlookup asked for during a scan waits for it. A lookup asked for\nwhile the scan's own lookup pass runs, or with a lookup already\nwaiting, isn't started again (still `202`).\n\nProgress is reported through `/progress` and through the\n`library.scan-progress` SSE event, with status `looking-up` and,\nsince 8.5.0, what the lookup does in `lookup`.\n",
         "security": [
           {
             "BearerJwt": []
@@ -2703,7 +2703,7 @@
         ],
         "properties": {
           "progress": {
-            "description": "The percentage of the current phase, as the scanner wrote it\n(a string such as `\"42\"` or `\"42.50\"`) or as a number.\n",
+            "description": "The percentage of the current phase, as the scanner wrote it\n(a string such as `\"42\"` or `\"42.50\"`) or as a number. While\nlooking up, the percentage of the lookup's current step (see\n`lookup.step`): it starts from 0 again at each step.\n",
             "oneOf": [
               {
                 "type": "string"
@@ -2715,6 +2715,9 @@
               }
             ]
           },
+          "lookup": {
+            "$ref": "#/components/schemas/LookupProgress"
+          },
           "status": {
             "type": "string",
             "description": "- `ready`: no scanner runs; the collection is complete.\n- `scanning`: the scanner reads the music folder, or a scan\n  waits for another scan of the same collection to end (then\n  without `progress`).\n- `looking-up`: the scanner looks up missing MusicBrainz IDs.\n  The collection is written and can be used. A lookup on its\n  own that waits for another scan also reports `looking-up`,\n  without `progress`.\n- `error`: the last scan or lookup failed.\n",
@@ -2723,6 +2726,67 @@
               "scanning",
               "looking-up",
               "error"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "LookupProgress": {
+        "type": "object",
+        "description": "What the MusicBrainz ID lookup does, with status `looking-up`\nwhile the scanner reports it. Left out before the lookup starts\nand once it ends. New in 8.5.0.\n",
+        "required": [
+          "step",
+          "done",
+          "total",
+          "found"
+        ],
+        "properties": {
+          "step": {
+            "type": "string",
+            "description": "- `indexing`: the scanner indexes the MetaBrainz canonical\n  data, once for each dump; `progress` is how much of it is\n  read.\n- `reading`: the scanner reads the canonical data whole, as\n  it cannot index it; `progress` is how much of it is read.\n- `searching`: the scanner looks up each artist and album;\n  `progress` is how many are done.\n",
+            "enum": [
+              "indexing",
+              "reading",
+              "searching"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "What IDs are looked up with now, such as `canonical data`,\n`ListenBrainz`, `MusicBrainz` or `Last.fm`.\n",
+            "example": "ListenBrainz"
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Artists and albums looked up so far."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Artists and albums without an ID, to look up."
+          },
+          "found": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "IDs found so far."
+          },
+          "current": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The artist, or the album as `artist – album`, looked up now.\n",
+            "example": "Opeth – Damnation"
+          },
+          "unavailable": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Web services that are left out until the next lookup: busy,\nunreachable, or refusing their token or key.\n",
+            "example": [
+              "MusicBrainz"
             ]
           }
         },
