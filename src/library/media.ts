@@ -142,6 +142,17 @@ export function rendererBaseUrl(): string {
   return `http://${firstPrivateIPv4() ?? "localhost"}:${process.env.PORT || 16882}`;
 }
 
+/**
+ * The server's https address on the internet, from PUBLIC_BASE_URL, such as
+ * https://music.example.org. A Cast receiver page is https and can't load
+ * from the server's http address on the local network; at this address it
+ * can. Undefined without one, or when it isn't https.
+ */
+export function publicBaseUrl(): string | undefined {
+  const configured = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, "");
+  return configured?.startsWith("https://") ? configured : undefined;
+}
+
 export function mimeTypeOf(filePath: string): string {
   switch (path.extname(filePath).toLowerCase()) {
     case ".flac": return "audio/flac";

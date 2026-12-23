@@ -64,7 +64,7 @@ function recordingRenderer(internetArt: boolean) {
 }
 
 /** The art a device gets for one track, with the client's art and the cache's. */
-async function artFor(internetArt: boolean, artUrl: string | undefined, cached: string | undefined) {
+async function artFor(internetArt: boolean, artUrl: string | undefined, cached: string | undefined, publicCached?: string) {
   const { renderer, loaded } = recordingRenderer(internetArt);
   const session = new PlaybackSession({
     targetId: "test:device",
@@ -76,6 +76,7 @@ async function artFor(internetArt: boolean, artUrl: string | undefined, cached: 
     mediaUrl: (token) => `http://192.168.1.17:16882/api/media/${token}`,
     mimeTypeOf: () => "audio/flac",
     artUrl: async () => cached,
+    publicArtUrl: async () => publicCached,
     pollMs: 60_000,
   });
   try {
@@ -100,4 +101,36 @@ test("a Cast device gets the client's art; a DLNA device the cache's, else the c
   assert.equal(await artFor(false, client, cached), cached);
   assert.equal(await artFor(false, client, undefined), client);
   assert.equal(await artFor(false, undefined, undefined), undefined);
+});
+
+test("a Cast device gets the cache's art at the server's public address first", async () => {
+  const client = "https://coverartarchive.org/release/8f2b7a4e-1c3d-4e5f-9a0b-1c2d3e4f5a6b/front-500";
+  const cached = "http://192.168.1.17:16882/data/cache/3f9a1c0d7e2b4a65.jpg";
+  const own = "https://music.example.org/data/cache/3f9a1c0d7e2b4a65.jpg";
+  assert.equal(await artFor(true, client, cached, own), own);
+  assert.equal(await artFor(true, undefined, cached, own), own);
+  // DLNA stays on the local network
+  assert.equal(await artFor(false, client, cached, own), cached);
+});
+
+test("the public address is only an https one", async (t) => {
+  const { publicBaseUrl } = await import("../../src/library/media.ts");
+  const previous = process.env.PUBLIC_BASE_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PUBLIC_BASE_URL;
+    else process.env.PUBLIC_BASE_URL = previous;
+  });
+  delete process.env.PUBLIC_BASE_URL;
+  assert.equal(publicBaseUrl(), undefined);
+  process.env.PUBLIC_BASE_URL = " https://music.example.org:2443/ ";
+  assert.equal(publicBaseUrl(), "https://music.example.org:2443");
+  process.env.PUBLIC_BASE_URL = "http://music.example.org";
+  assert.equal(publicBaseUrl(), undefined);
+  const cache = mkdtempSync(path.join(os.tmpdir(), "mp3stream-art-"));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  writeFileSync(path.join(cache, "3f9a1c0d7e2b4a65.jpg"), "art");
+  assert.equal(
+    await albumArtUrl({ albumKey: "3f9a1c0d7e2b4a65" }, cache, "https://music.example.org:2443"),
+    "https://music.example.org:2443/data/cache/3f9a1c0d7e2b4a65.jpg",
+  );
 });

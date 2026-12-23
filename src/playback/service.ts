@@ -4,7 +4,7 @@
 import type { components } from "../generated/openapi/schema.d.ts";
 import createLogger from "../platform/logger.ts";
 import { findCachedArtwork } from "../library/artwork.ts";
-import { createMediaResource, mimeTypeOf, rendererBaseUrl, revokeMediaToken } from "../library/media.ts";
+import { createMediaResource, mimeTypeOf, publicBaseUrl, rendererBaseUrl, revokeMediaToken } from "../library/media.ts";
 import { hasClientStream, publishSse, sendToClient } from "../platform/events.ts";
 import { CastRenderer } from "./cast.ts";
 import { ClientRenderer, type ClientReport } from "./client.ts";
@@ -383,6 +383,10 @@ export class PlaybackService {
       mediaUrl: (token) => `${rendererBaseUrl()}/api/media/${token}`,
       mimeTypeOf,
       artUrl: (metadata) => albumArtUrl(metadata),
+      publicArtUrl: (metadata) => {
+        const base = publicBaseUrl();
+        return base ? albumArtUrl(metadata, undefined, base) : Promise.resolve(undefined);
+      },
       ...(this.#options.pollMs !== undefined && { pollMs: this.#options.pollMs }),
     });
     this.#entries.set(device.id, entry);
@@ -394,17 +398,19 @@ export class PlaybackService {
 export const clientTargetId = (clientId: string): string => `jsmusicdb:${clientId}`;
 
 /**
- * The album's art in the artwork cache, at the address devices use: the
- * cache is served without signing in. By its MusicBrainz ID, else its key.
+ * The album's art in the artwork cache, at the address devices use (or at
+ * base): the cache is served without signing in. By its MusicBrainz ID,
+ * else its key.
  */
 export async function albumArtUrl(
   metadata: { albumMbid?: string; albumKey?: string },
   cacheDirectory?: string,
+  base = rendererBaseUrl(),
 ): Promise<string | undefined> {
   for (const id of [metadata.albumMbid, metadata.albumKey]) {
     if (!id) continue;
     const name = await findCachedArtwork(id, undefined, cacheDirectory);
-    if (name) return `${rendererBaseUrl()}/data/cache/${encodeURIComponent(name)}`;
+    if (name) return `${base}/data/cache/${encodeURIComponent(name)}`;
   }
   return undefined;
 }
