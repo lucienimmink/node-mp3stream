@@ -1,6 +1,7 @@
 // A DLNA/UPnP AV MediaRenderer, controlled with SOAP: AVTransport for the
 // music, RenderingControl for the volume, ConnectionManager for the formats.
 import { PlaybackError } from "./errors.ts";
+import { deviceCall } from "./spans.ts";
 import type { Capabilities, Renderer, RendererMedia, RendererStatus, RendererVolume, Transport } from "./renderer.ts";
 import { normalizeMimeType } from "./renderer.ts";
 import type { DlnaDevice, UpnpService } from "./ssdp.ts";
@@ -82,6 +83,10 @@ export class DlnaRenderer implements Renderer {
 
   /** Calls an action; resolves with the response body, rejects with a PlaybackError. */
   async soap(service: UpnpService | undefined, action: string, args: Record<string, string | number>, timeoutMs = this.#timeoutMs): Promise<string> {
+    return deviceCall("dlna", action, this.#device.name, () => this.#soap(service, action, args, timeoutMs));
+  }
+
+  async #soap(service: UpnpService | undefined, action: string, args: Record<string, string | number>, timeoutMs: number): Promise<string> {
     if (!service) throw new PlaybackError("UNSUPPORTED_OPERATION", `The renderer has no service for ${action}`);
     const body =
       '<?xml version="1.0" encoding="utf-8"?>' +
