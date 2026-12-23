@@ -382,8 +382,8 @@ packages:
     resolution: {integrity: sha512-G9dN0s7Znz2Uy1sGvTsiHYKoTYcoZyqUYj635F7R5pDh3uwunDBBH3Cf7+xZQYMRYrZJeBVuaZmf+Evkf0Zcuw==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  '@peculiar/utils@4.1.1':
-    resolution: {integrity: sha512-Iw+pcp/fKEmKFhM3GCBXWBnfI/KvgZiAnquogvkQf+ExvrVSaj6H0Exa3nU0LgyNRpgnOFyFFpm4T2jAcvbJ0Q==}
+  '@peculiar/utils@4.1.2':
+    resolution: {integrity: sha512-NODTr44vBjY3t2IUwmILdZMLSnR7xpHvtNz9gJahBNithhL0zfc8XVdoKVx5aAlbxy7REdwy4/of7IxXeVCCKg==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
   '@peculiar/webcrypto@2.0.0':
@@ -904,18 +904,18 @@ snapshots:
 
   '@peculiar/asn1-schema@3.1.1(asn1js@4.1.0)':
     dependencies:
-      '@peculiar/utils': 4.1.1
+      '@peculiar/utils': 4.1.2
       asn1js: 4.1.0
 
   '@peculiar/json-schema@3.0.0': {}
 
-  '@peculiar/utils@4.1.1': {}
+  '@peculiar/utils@4.1.2': {}
 
   '@peculiar/webcrypto@2.0.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(webcrypto-core@2.0.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0))':
     dependencies:
       '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
       '@peculiar/json-schema': 3.0.0
-      '@peculiar/utils': 4.1.1
+      '@peculiar/utils': 4.1.2
       webcrypto-core: 2.0.0(@peculiar/asn1-schema@3.1.1(asn1js@4.1.0))(@peculiar/json-schema@3.0.0)(asn1js@4.1.0)
 
   '@redocly/ajv@8.11.2':
@@ -1040,7 +1040,7 @@ snapshots:
 
   asn1js@4.1.0:
     dependencies:
-      '@peculiar/utils': 4.1.1
+      '@peculiar/utils': 4.1.2
 
   async@3.2.6: {}
 
@@ -1230,7 +1230,7 @@ snapshots:
     dependencies:
       '@peculiar/asn1-schema': 3.1.1(asn1js@4.1.0)
       '@peculiar/json-schema': 3.0.0
-      '@peculiar/utils': 4.1.1
+      '@peculiar/utils': 4.1.2
       asn1js: 4.1.0
 
   winston-transport@4.9.0:
