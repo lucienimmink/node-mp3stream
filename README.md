@@ -55,6 +55,8 @@ In Docker, pass them with `--env-file` (see [Docker](#docker));
 | `MUSICPATH`         |                                 | The folder with your music. Required to scan, stream and upload                       |
 | `MUSICDB`           | `./public/data`                 | Where the collection and scan state are kept. Set it explicitly: scanning requires it |
 | `PYTHON_EXECUTABLE` | `python3` (`python` on Windows) | The Python that runs the scanner and writes tags                                      |
+| `LISTENBRAINZ_TOKEN` |                                | A ListenBrainz user token: the scanner looks up MusicBrainz IDs with ListenBrainz first |
+| `LASTFM_API_KEY`    |                                 | A Last.fm API key: the scanner looks up MusicBrainz IDs with Last.fm last             |
 
 **Accounts and sign-in**
 
@@ -145,6 +147,15 @@ the `library.scan-progress` event report `scanning`, then `looking-up`, then
 `ready`; the library can be used as soon as the status is `looking-up`. The
 first scan with scanner.py 3 reads every file, and its lookup can take up to
 about 50 minutes for a large library.
+
+The IDs come from the
+[MetaBrainz canonical data](https://musicbrainz.org/doc/Canonical_MusicBrainz_data)
+when you extract a dump into `secure/musicbrainz-canonical` in `MUSICDB`
+(`public/data/secure/musicbrainz-canonical` by default): then no request
+goes out. Without it the scanner asks ListenBrainz (with
+`LISTENBRAINZ_TOKEN`), MusicBrainz, then Last.fm (with `LASTFM_API_KEY`), so
+the lookup goes on while MusicBrainz is busy. See the
+[scanner.py README](https://github.com/lucienimmink/scanner.py#musicbrainz-ids).
 
 The scanner keeps `.scanner-state.json` and `.scanner.lock` next to the
 collection; they are never served. Only one scan of a collection runs at a
