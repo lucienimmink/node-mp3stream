@@ -78,6 +78,7 @@ In Docker, pass them with `--env-file` (see [Docker](#docker));
 | ------------------- | ------------------------------------- | ------------------------------------------------------------------- |
 | `REMOTE_PLAYBACK`   | `true`                                | `false` turns playing on DLNA and Cast devices off                  |
 | `RENDERER_BASE_URL` | the server's own LAN address and port | The address devices fetch music from, such as `http://192.168.1.17:16882` |
+| `PUBLIC_BASE_URL`   | none                                  | The server's https address on the internet, for Cast album art      |
 | `CAST_APP_ID`       | Google's Default Media Receiver       | The Cast receiver app devices play in                               |
 | `CAST_DEBUG`        | `false`                               | `true` shows the JSMusicDB receiver's debug overlay on the TV       |
 
@@ -182,6 +183,11 @@ Settings:
   `http://192.168.1.17:16882`. Without it, the server uses its own address on
   the local network and `PORT`. Set it when that guess is wrong, for example
   behind a reverse proxy or with more than one network.
+- `PUBLIC_BASE_URL` is the server's https address on the internet, such as
+  `https://music.example.org`. A Cast device loads album art from the
+  internet over https, so it can't use the server's cached art at its local
+  address. With this set, it gets the cached art here, and the art the app
+  shows only when the cache has none. An address that isn't https is ignored.
 - `CAST_APP_ID` is the Cast receiver app devices play in, by its app ID.
   Without it, Google's Default Media Receiver, which shows the album art and
   the track's names. The JSMusicDB receiver also shows the next track and the

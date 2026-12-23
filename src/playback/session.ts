@@ -36,6 +36,8 @@ export interface SessionOptions {
   mimeTypeOf: (path: string) => string;
   /** The URL of the album's art for the device; undefined when there is none. */
   artUrl?: (metadata: QueueItem["metadata"]) => Promise<string | undefined>;
+  /** The same art at the server's https address on the internet, if it has one. */
+  publicArtUrl?: (metadata: QueueItem["metadata"]) => Promise<string | undefined>;
   pollMs?: number;
   now?: () => number;
 }
@@ -190,13 +192,18 @@ export class PlaybackSession {
   }
 
   /**
-   * The art for the device: a Cast device fetches the client's art from the
-   * internet; a DLNA device gets the server's cached art, over the local
-   * network, and the client's when the cache has none. The art is a nicety:
-   * without it the track plays all the same.
+   * The art for the device: a Cast device fetches from the internet, so it
+   * gets the server's cached art at its public address, else the client's;
+   * a DLNA device gets the cached art over the local network, and the
+   * client's when the cache has none. The art is a nicety: without it the
+   * track plays all the same.
    */
   async #artFor(metadata: QueueItem["metadata"], renderer: Renderer): Promise<string | undefined> {
-    if (renderer.internetArt && metadata.artUrl) return metadata.artUrl;
+    if (renderer.internetArt) {
+      const own = await this.#options.publicArtUrl?.(metadata).catch(() => undefined);
+      const art = own ?? metadata.artUrl;
+      if (art) return art;
+    }
     const cached = await this.#options.artUrl?.(metadata).catch(() => undefined);
     return cached ?? metadata.artUrl;
   }
