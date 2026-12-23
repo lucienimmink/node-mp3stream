@@ -122,12 +122,19 @@ test("a refusal is a UPnP error, and a device that does not answer times out", a
   try {
     const device = await fetchDeviceDescription(fake.location);
     assert.ok(device);
-    const renderer = new DlnaRenderer(device, 200);
+    const renderer = new DlnaRenderer(device, 200, 400);
     await assert.rejects(renderer.play(), (error: unknown) =>
       error instanceof PlaybackError && error.code === "UPNP_ERROR" && error.status === 409 && /701/.test(error.message)
     );
     fake.hang(true);
     await assert.rejects(renderer.stop(), (error: unknown) => error instanceof PlaybackError && error.code === "COMMAND_TIMEOUT" && error.status === 504);
+    // a load waits longer than another command: a TV may take its time to answer it
+    let started = performance.now();
+    await assert.rejects(renderer.load({ url: "http://192.0.2.1/media/x", mimeType: "audio/mpeg", title: "x" }), (error: unknown) => error instanceof PlaybackError && error.code === "COMMAND_TIMEOUT");
+    assert.ok(performance.now() - started >= 350);
+    started = performance.now();
+    await assert.rejects(renderer.pause(), (error: unknown) => error instanceof PlaybackError && error.code === "COMMAND_TIMEOUT");
+    assert.ok(performance.now() - started < 350);
   } finally {
     await fake.close();
   }
