@@ -189,6 +189,18 @@ export class PlaybackSession {
     }
   }
 
+  /**
+   * The art for the device: a Cast device fetches the client's art from the
+   * internet; a DLNA device gets the server's cached art, over the local
+   * network, and the client's when the cache has none. The art is a nicety:
+   * without it the track plays all the same.
+   */
+  async #artFor(metadata: QueueItem["metadata"], renderer: Renderer): Promise<string | undefined> {
+    if (renderer.internetArt && metadata.artUrl) return metadata.artUrl;
+    const cached = await this.#options.artUrl?.(metadata).catch(() => undefined);
+    return cached ?? metadata.artUrl;
+  }
+
   async #start(item: QueueItem, positionMs: number, autoplay: boolean, upcoming: QueueItem[], playlist?: HandoverPlaylist): Promise<void> {
     let media: { id: string; token: string };
     try {
@@ -205,8 +217,7 @@ export class PlaybackSession {
     if (durationMs !== undefined) current.durationMs = durationMs;
     this.#current = current;
     const renderer = this.#renderer;
-    // the art is a nicety: without it the track plays all the same
-    const artUrl = await this.#options.artUrl?.(item.metadata).catch(() => undefined);
+    const artUrl = await this.#artFor(item.metadata, renderer);
     const rendererMedia = {
       url: this.#options.mediaUrl(media.token),
       mimeType: item.metadata.mimeType ?? this.#options.mimeTypeOf(item.source.path),

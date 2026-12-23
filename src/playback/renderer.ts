@@ -50,6 +50,11 @@ export interface RendererVolume {
 
 export interface Renderer {
   readonly capabilities: Capabilities;
+  /**
+   * It fetches art from the internet, as a Cast device does: it gets the art
+   * the client shows before the art in the server's cache.
+   */
+  readonly internetArt?: boolean;
   /** The MIME types it plays; undefined when it does not say. */
   formats(): Promise<string[] | undefined>;
   load(media: RendererMedia): Promise<void>;

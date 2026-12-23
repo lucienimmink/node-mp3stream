@@ -4,7 +4,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { didlLite } from "../../src/playback/dlna.ts";
+import type { Renderer, RendererMedia } from "../../src/playback/renderer.ts";
 import { albumArtUrl } from "../../src/playback/service.ts";
+import { PlaybackSession } from "../../src/playback/session.ts";
 
 test("the album's art is found in the cache by its MusicBrainz ID, else its key", async (t) => {
   const cache = mkdtempSync(path.join(os.tmpdir(), "mp3stream-art-"));
@@ -39,4 +41,63 @@ test("a DLNA device gets the album's art as upnp:albumArtURI", () => {
       "<upnp:albumArtURI>http://192.168.1.17:16882/data/cache/a&amp;b.jpg</upnp:albumArtURI>",
     ),
   );
+});
+
+/** A device that only records what it was asked to load. */
+function recordingRenderer(internetArt: boolean) {
+  const loaded: RendererMedia[] = [];
+  const renderer: Renderer = {
+    capabilities: { play: true, pause: true, stop: true, seek: true, volume: false, mute: false },
+    ...(internetArt && { internetArt }),
+    formats: async () => undefined,
+    load: async (media) => void loaded.push(media),
+    play: async () => {},
+    pause: async () => {},
+    stop: async () => {},
+    seek: async () => {},
+    setVolume: async () => {},
+    setMute: async () => {},
+    status: async () => ({ transport: "playing", positionMs: 0 }),
+    volume: async () => ({ volume: 1, muted: false }),
+  };
+  return { renderer, loaded };
+}
+
+/** The art a device gets for one track, with the client's art and the cache's. */
+async function artFor(internetArt: boolean, artUrl: string | undefined, cached: string | undefined) {
+  const { renderer, loaded } = recordingRenderer(internetArt);
+  const session = new PlaybackSession({
+    targetId: "test:device",
+    renderer: () => renderer,
+    formats: () => ["audio/flac"],
+    publish: () => {},
+    createMedia: async () => ({ id: "m1", token: "token-1" }),
+    revokeMedia: () => {},
+    mediaUrl: (token) => `http://192.168.1.17:16882/api/media/${token}`,
+    mimeTypeOf: () => "audio/flac",
+    artUrl: async () => cached,
+    pollMs: 60_000,
+  });
+  try {
+    await session.load({
+      source: { type: "library", path: "/Opeth/Blackwater Park/a.flac" },
+      metadata: { id: "a", title: "a", albumKey: "3f9a1c0d7e2b4a65", ...(artUrl && { artUrl }) },
+    });
+  } finally {
+    session.dispose();
+  }
+  return loaded[0]?.artUrl;
+}
+
+test("a Cast device gets the client's art; a DLNA device the cache's, else the client's", async () => {
+  const client = "https://coverartarchive.org/release/8f2b7a4e-1c3d-4e5f-9a0b-1c2d3e4f5a6b/front-500";
+  const cached = "http://192.168.1.17:16882/data/cache/3f9a1c0d7e2b4a65.jpg";
+  // Cast fetches from the internet: the art the client shows
+  assert.equal(await artFor(true, client, cached), client);
+  // without it, the cache's
+  assert.equal(await artFor(true, undefined, cached), cached);
+  // DLNA, on the local network: the cache's first
+  assert.equal(await artFor(false, client, cached), cached);
+  assert.equal(await artFor(false, client, undefined), client);
+  assert.equal(await artFor(false, undefined, undefined), undefined);
 });

@@ -194,6 +194,12 @@ Settings:
 Devices fetch music over plain HTTP from the server's own port, not through
 a reverse proxy.
 
+The album art a device shows: a Cast device gets the art the client shows,
+from its public address, such as the Cover Art Archive, and the art in the
+server's artwork cache when the client sends none. A DLNA device gets the
+cached art, over the local network, and the client's art only when the cache
+has none.
+
 The network has to let the devices in:
 
 - **Firewall:** devices connect to the server's port. If the machine running
