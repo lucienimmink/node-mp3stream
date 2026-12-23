@@ -1,14 +1,17 @@
 import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import createLogger from "../platform/logger.ts";
 import { publishSse } from "../platform/events.ts";
+import type { components } from "../generated/openapi/schema.d.ts";
 
 type ScanStatus = "ready" | "scanning" | "looking-up" | "error";
+type LookupProgress = components["schemas"]["LookupProgress"];
 export interface LibraryScanProgress {
   progress?: string | number;
   status: ScanStatus;
+  lookup?: LookupProgress;
 }
 
 const logger = createLogger("rescan");
@@ -42,6 +45,8 @@ interface Active {
   runtime: ScanRuntime;
   /** The scanner process; undefined while waiting for another scan's lock. */
   child?: ChildProcess | undefined;
+  /** When the scanner process started, in ms. */
+  startedAt?: number;
   /** When another scan's lock first blocked this work. */
   blockedSince?: number;
   retryTimer?: NodeJS.Timeout | undefined;
@@ -58,6 +63,55 @@ let nextRuntime: ScanRuntime = defaultRuntime;
 
 function getProgressFile(): string {
   return path.resolve(process.env.MUSICDB || "./public/data", "progress.txt");
+}
+
+/** What the lookup does, as scanner.py 3.3 writes it while the lookup runs. */
+function getLookupProgressFile(): string {
+  return path.resolve(process.env.MUSICDB || "./public/data", "lookup-progress.json");
+}
+
+const lookupSteps = new Set(["indexing", "reading", "searching"]);
+const count = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+const name = (value: unknown, max: number): string | undefined =>
+  typeof value === "string" && value.length > 0 ? value.slice(0, max) : undefined;
+
+/**
+ * The scanner's lookup-progress.json, with only the fields and values the
+ * spec allows; undefined when there is none, or one older than this scanner
+ * process (left by a scanner that was stopped).
+ */
+function readLookupProgress(since: number | undefined): LookupProgress | undefined {
+  const file = getLookupProgressFile();
+  try {
+    // a second's slack: some file systems keep whole seconds
+    if (since !== undefined && statSync(file).mtimeMs < since - 1000) return undefined;
+    const saved: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof saved !== "object" || saved === null) return undefined;
+    const value = saved as Record<string, unknown>;
+    const done = count(value.done);
+    const total = count(value.total);
+    const found = count(value.found);
+    if (typeof value.step !== "string" || !lookupSteps.has(value.step)) return undefined;
+    if (done === undefined || total === undefined || found === undefined) return undefined;
+    const source = name(value.source, 64);
+    const current = name(value.current, 512);
+    const unavailable = Array.isArray(value.unavailable)
+      ? value.unavailable.map((entry) => name(entry, 64)).filter((entry) => entry !== undefined).slice(0, 8)
+      : [];
+    return {
+      step: value.step as LookupProgress["step"],
+      done,
+      total,
+      found,
+      ...(source && { source }),
+      ...(current && { current }),
+      ...(unavailable.length && { unavailable }),
+    };
+  } catch {
+    // none yet, or caught while it is replaced
+    return undefined;
+  }
 }
 
 /** The scans still to do, kept so a restart finishes them. */
@@ -137,7 +191,12 @@ export function getLibraryScanProgress(): LibraryScanProgress {
     if (text === undefined) return { progress: 0, status: lookupOnly ? "looking-up" : "scanning" };
     const { lookup, progress } = parseProgress(text);
     if (lookup || lookupOnly) {
-      return { progress: typeof progress === "number" ? progress : Number(progress) || 0, status: "looking-up" };
+      const details = readLookupProgress(active.startedAt);
+      return {
+        progress: typeof progress === "number" ? progress : Number(progress) || 0,
+        status: "looking-up",
+        ...(details && { lookup: details }),
+      };
     }
     // a 100 between the scan and its lookup is still the scan: ready comes when the scanner ends
     return { progress, status: "scanning" };
@@ -311,6 +370,7 @@ async function spawnScanner(current: Active, python: string, musicPath: string, 
 
   const child = runtime.spawnScanner(python, scannerArguments(work, musicPath, databasePath));
   current.child = child;
+  current.startedAt = Date.now();
   scanStatus = work.kind === "lookup" ? "looking-up" : "scanning";
 
   child.stdout?.setEncoding("utf8");

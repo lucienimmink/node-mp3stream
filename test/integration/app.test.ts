@@ -453,11 +453,18 @@ test("files in public/data/secure can never be fetched over HTTP", async () => {
   }
 });
 
-test("scanner.py's state and lock and the scans to do are never served", async () => {
+test("scanner.py's state, lock and lookup progress and the scans to do are never served", async () => {
   const dataDirectory = path.resolve("./public/data");
   mkdirSync(dataDirectory, { recursive: true });
   const createdFixtures: string[] = [];
-  const names = [".scanner-state.json", ".scanner-state.json.partial", ".scanner.lock", "scan-pending.json"];
+  const names = [
+    ".scanner-state.json",
+    ".scanner-state.json.partial",
+    ".scanner.lock",
+    "lookup-progress.json",
+    "lookup-progress.json.partial",
+    "scan-pending.json",
+  ];
   for (const name of names) {
     const fixturePath = path.join(dataDirectory, name);
     if (!existsSync(fixturePath)) {
