@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import path from "node:path";
 import createLogger from "../platform/logger.ts";
 import { publishSse } from "../platform/events.ts";
+import { skipArguments } from "./lookupServices.ts";
 import type { components } from "../generated/openapi/schema.d.ts";
 
 type ScanStatus = "ready" | "scanning" | "looking-up" | "error";
@@ -331,7 +332,8 @@ export async function startMusicBrainzLookup(runtime: ScanRuntime = defaultRunti
 }
 
 function scannerArguments(work: Work, musicPath: string, databasePath: string): string[] {
-  const base = [scannerFile, musicPath, "--destpath", databasePath];
+  // the web services turned off in the lookup's settings
+  const base = [scannerFile, musicPath, "--destpath", databasePath, ...skipArguments()];
   if (work.kind === "lookup") return [...base, "--lookup-only"];
   return [...base, ...(work.folders ?? []).flatMap((folder) => ["--only", folder])];
 }

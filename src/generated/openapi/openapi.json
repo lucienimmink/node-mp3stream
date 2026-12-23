@@ -515,6 +515,83 @@
         }
       }
     },
+    "/api/lookup/services": {
+      "get": {
+        "tags": [
+          "Library"
+        ],
+        "operationId": "getLookupServices",
+        "summary": "Get the web services the lookup asks",
+        "description": "The web services the MusicBrainz ID lookup asks, in the order it\nasks them, after the MetaBrainz canonical data on the server's\ndisk: whether each can be asked (its token or key is set on the\nserver) and whether it is turned on. The server stores the choice\nfor the whole library, and every scan and lookup follows it,\nincluding the scans that uploads start. New in 8.6.0.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The web services.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupServices"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Library"
+        ],
+        "operationId": "setLookupServices",
+        "summary": "Turn web services of the lookup on or off",
+        "description": "Turns each web service named on or off; one not named keeps its\nchoice. A service that is turned off is not asked until it is\nturned on again; then it is asked about the names it was not asked\nabout. It takes effect at the next scan or lookup. New in 8.6.0.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupServiceChoices"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The web services, as saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupServices"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      }
+    },
     "/progress": {
       "get": {
         "tags": [
@@ -2791,6 +2868,81 @@
           }
         },
         "additionalProperties": false
+      },
+      "LookupServiceId": {
+        "type": "string",
+        "description": "- `listenbrainz`: the ListenBrainz MBID mapper, with the server's\n  `LISTENBRAINZ_TOKEN`.\n- `musicbrainz`: MusicBrainz search.\n- `lastfm`: Last.fm, with the server's `LASTFM_API_KEY`.\n",
+        "enum": [
+          "listenbrainz",
+          "musicbrainz",
+          "lastfm"
+        ]
+      },
+      "LookupService": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "available",
+          "enabled"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/LookupServiceId"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The name to show, as `LookupProgress.source` gives it.",
+            "example": "ListenBrainz"
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether it can be asked: its token or key is set on the server.\nMusicBrainz needs none.\n"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether it is turned on. A service that is not available is not\nasked either way.\n"
+          }
+        }
+      },
+      "LookupServices": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "services"
+        ],
+        "properties": {
+          "services": {
+            "type": "array",
+            "maxItems": 8,
+            "description": "Every web service, in the order the lookup asks them.",
+            "items": {
+              "$ref": "#/components/schemas/LookupService"
+            }
+          }
+        }
+      },
+      "LookupServiceChoices": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "description": "Whether to ask each web service named.",
+        "example": {
+          "musicbrainz": false
+        },
+        "properties": {
+          "listenbrainz": {
+            "type": "boolean"
+          },
+          "musicbrainz": {
+            "type": "boolean"
+          },
+          "lastfm": {
+            "type": "boolean"
+          }
+        }
       },
       "MediaPurpose": {
         "type": "string",

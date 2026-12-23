@@ -11,6 +11,8 @@ export const operationImplementations = {
   streamMediaResource: "streamMediaResource",
   startLibraryScan: "startLibraryScan",
   startMusicBrainzLookup: "startMusicBrainzLookup",
+  getLookupServices: "getLookupServices",
+  setLookupServices: "setLookupServices",
   getScanProgress: "getScanProgress",
   subscribeToEvents: "subscribeToEvents",
   findCachedImage: "findCachedImage",

@@ -293,6 +293,76 @@ test("a MusicBrainz lookup needs a token, and is accepted with one", async () =>
   }
 });
 
+test("the lookup's web services are turned off and on, and scans skip those that are off", async () => {
+  const unauthorized = await app.request("/api/lookup/services");
+  assert.equal(unauthorized.status, 401);
+
+  const directory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-services-"));
+  const previous = {
+    MUSICPATH: process.env.MUSICPATH,
+    MUSICDB: process.env.MUSICDB,
+    LISTENBRAINZ_TOKEN: process.env.LISTENBRAINZ_TOKEN,
+    LASTFM_API_KEY: process.env.LASTFM_API_KEY,
+  };
+  process.env.MUSICPATH = path.join(directory, "music");
+  process.env.MUSICDB = path.join(directory, "database");
+  process.env.LISTENBRAINZ_TOKEN = "token";
+  delete process.env.LASTFM_API_KEY;
+  try {
+    const token = await jwt.generateJwt({ name: "test-user" });
+    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const services = async (response: Response) => {
+      assert.equal(response.status, 200);
+      const body = (await response.json()) as { services: { id: string; available: boolean; enabled: boolean }[] };
+      return body.services.map(({ id, available, enabled }) => `${id}:${available ? "available" : "unavailable"}:${enabled ? "on" : "off"}`);
+    };
+
+    assert.deepEqual(await services(await app.request("/api/lookup/services", { headers })), [
+      "listenbrainz:available:on",
+      "musicbrainz:available:on",
+      "lastfm:unavailable:on",
+    ]);
+    const put = (body: unknown) =>
+      app.request("/api/lookup/services", { method: "PUT", headers, body: JSON.stringify(body) });
+    assert.deepEqual(await services(await put({ musicbrainz: false, lastfm: false })), [
+      "listenbrainz:available:on",
+      "musicbrainz:available:off",
+      "lastfm:unavailable:off",
+    ]);
+    // one not named keeps its choice
+    assert.deepEqual(await services(await put({ lastfm: true })), [
+      "listenbrainz:available:on",
+      "musicbrainz:available:off",
+      "lastfm:unavailable:on",
+    ]);
+    assert.equal((await put({})).status, 400);
+    assert.equal((await put({ discogs: false })).status, 400);
+    assert.equal((await put({ musicbrainz: "no" })).status, 400);
+    // kept in secure, which is never served
+    assert.ok(existsSync(path.join(process.env.MUSICDB, "secure", "lookup-services.json")));
+
+    let args: string[] = [];
+    await libraryScan.startMusicBrainzLookup({
+      checkPython: async () => {},
+      spawnScanner: (_executable, scannerArgs) => {
+        args = scannerArgs.slice(4);
+        return spawn(process.execPath, ["-e", ""], { stdio: ["ignore", "pipe", "pipe"] });
+      },
+    });
+    assert.deepEqual(args, ["--skip", "musicbrainz", "--lookup-only"]);
+    const deadline = Date.now() + 3000;
+    while (libraryScan.getLibraryScanProgress().status === "looking-up" && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  } finally {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("SSE sends initial progress and broadcasts named progress events", async () => {
   const token = await jwt.generateJwt({ name: "test-user" });
   const response = await app.request("/stream", {

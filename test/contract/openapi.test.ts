@@ -13,7 +13,7 @@ test("every operation has a unique operationId", () => {
     }
   }
   assert.equal(new Set(operationIds).size, operationIds.length);
-  assert.equal(operationIds.length, 43);
+  assert.equal(operationIds.length, 45);
 });
 
 test("every operation in the spec is implemented", () => {

@@ -157,7 +157,11 @@ when you extract a dump into `secure/musicbrainz-canonical` in `MUSICDB`
 (`public/data/secure/musicbrainz-canonical` by default): no request goes
 out for what it has. For the rest, the scanner asks ListenBrainz (with
 `LISTENBRAINZ_TOKEN`), MusicBrainz, then Last.fm (with `LASTFM_API_KEY`), so
-the lookup goes on while MusicBrainz is busy. See the
+the lookup goes on while MusicBrainz is busy. Each of these web services
+can be turned off in JSMusicDB (`PUT /api/lookup/services`), for instance
+while one is slow; the choice is kept in `secure/lookup-services.json` in
+`MUSICDB`, and every scan and lookup passes it to the scanner as `--skip`
+(scanner.py 3.4.0 or later). See the
 [scanner.py README](https://github.com/lucienimmink/scanner.py#musicbrainz-ids).
 
 The scanner keeps `.scanner-state.json` and `.scanner.lock` next to the
