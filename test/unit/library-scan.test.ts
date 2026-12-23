@@ -229,7 +229,13 @@ function drivenSetup(options: Partial<ScanRuntime> = {}) {
     checkPython: async () => {},
     spawnScanner: (_executable, args) => {
       const child = spawn(process.execPath, ["-e", drivenScanner], { stdio: ["pipe", "pipe", "pipe"] });
-      runs.push({ args: args.slice(4), send: (line) => child.stdin?.write(`${line}\n`) });
+      // a child that has exited closes its stdin: writing to it then fails with EPIPE (at once on Windows)
+      child.stdin?.on("error", () => {});
+      const send = (line: string) => {
+        if (child.exitCode !== null || child.signalCode !== null || !child.stdin?.writable) return;
+        child.stdin.write(`${line}\n`);
+      };
+      runs.push({ args: args.slice(4), send });
       return child;
     },
     ...options,
