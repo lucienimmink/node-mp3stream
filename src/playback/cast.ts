@@ -220,6 +220,7 @@ const isRecord = (value: unknown): value is Payload => typeof value === "object"
 export class CastRenderer implements Renderer {
   /** Volume and mute until the device says its volume is fixed. */
   readonly capabilities: Capabilities = { play: true, pause: true, stop: true, seek: true, volume: true, mute: true };
+  readonly internetArt = true;
   readonly #options: Required<CastRendererOptions>;
   #address: CastAddress;
   #connection: CastConnection;
