@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { accountName, bearerAuth } from "../middleware/bearerAuth.ts";
 import { getLibraryScanProgress, startLibraryScan, startMusicBrainzLookup } from "../library/scan.ts";
+import { getLookupServices, setLookupServices } from "../library/lookupServices.ts";
+import { validateJsonBody } from "../openapi/validation.ts";
 import createLogger from "../platform/logger.ts";
 import { getPlaybackService, remotePlaybackEnabled } from "../playback/service.ts";
 import { registerSseClient, writeSse } from "../platform/events.ts";
@@ -39,6 +41,13 @@ libraryRoutes.post("/lookup", bearerAuth, async (c) => {
     return c.body(null, 500);
   }
 });
+
+/** The web services the lookup asks, and which are turned off. */
+libraryRoutes.get("/api/lookup/services", bearerAuth, async (c) => c.json(getLookupServices(), 200));
+
+libraryRoutes.put("/api/lookup/services", bearerAuth, validateJsonBody("setLookupServices"), async (c) =>
+  c.json(setLookupServices(await c.req.json()), 200)
+);
 
 libraryRoutes.get("/stream", bearerAuth, async (c) => {
   const clientId = clientIdOf(c.req.query("clientId"));
