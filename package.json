@@ -1,7 +1,7 @@
 {
   "name": "node-mp3stream",
   "description": "Music server for JSMusicDB: streaming, library scanning, remote playback, uploads and plugins",
-  "version": "8.1.2",
+  "version": "8.2.0",
   "packageManager": "pnpm@12.30.1",
   "private": true,
   "main": "src/server.ts",
