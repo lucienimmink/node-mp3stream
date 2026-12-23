@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "8.5.0",
+    "version": "8.6.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
