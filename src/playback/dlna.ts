@@ -7,6 +7,8 @@ import type { DlnaDevice, UpnpService } from "./ssdp.ts";
 import { escapeXml, xmlText } from "./xml.ts";
 
 const COMMAND_TIMEOUT_MS = 5000;
+/** Loading and starting: a TV that wakes up or fetches the file first takes longer to answer. */
+const LOAD_TIMEOUT_MS = 20_000;
 
 /** `H+:MM:SS[.mmm]` in ms; undefined for NOT_IMPLEMENTED and the like. */
 export function parseUpnpTime(text: string | undefined): number | undefined {
@@ -68,16 +70,18 @@ export class DlnaRenderer implements Renderer {
   readonly capabilities: Capabilities;
   readonly #device: DlnaDevice;
   readonly #timeoutMs: number;
+  readonly #loadTimeoutMs: number;
 
-  constructor(device: DlnaDevice, timeoutMs = COMMAND_TIMEOUT_MS) {
+  constructor(device: DlnaDevice, timeoutMs = COMMAND_TIMEOUT_MS, loadTimeoutMs = LOAD_TIMEOUT_MS) {
     this.#device = device;
     this.#timeoutMs = timeoutMs;
+    this.#loadTimeoutMs = loadTimeoutMs;
     const volume = !!device.renderingControl;
     this.capabilities = { play: true, pause: true, stop: true, seek: true, volume, mute: volume };
   }
 
   /** Calls an action; resolves with the response body, rejects with a PlaybackError. */
-  async soap(service: UpnpService | undefined, action: string, args: Record<string, string | number>): Promise<string> {
+  async soap(service: UpnpService | undefined, action: string, args: Record<string, string | number>, timeoutMs = this.#timeoutMs): Promise<string> {
     if (!service) throw new PlaybackError("UNSUPPORTED_OPERATION", `The renderer has no service for ${action}`);
     const body =
       '<?xml version="1.0" encoding="utf-8"?>' +
@@ -91,7 +95,7 @@ export class DlnaRenderer implements Renderer {
         method: "POST",
         headers: { "Content-Type": 'text/xml; charset="utf-8"', SOAPACTION: `"${service.type}#${action}"` },
         body,
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
@@ -120,11 +124,11 @@ export class DlnaRenderer implements Renderer {
       InstanceID: 0,
       CurrentURI: media.url,
       CurrentURIMetaData: didlLite(media),
-    });
+    }, this.#loadTimeoutMs);
   }
 
   async play(): Promise<void> {
-    await this.soap(this.#device.avTransport, "Play", { InstanceID: 0, Speed: 1 });
+    await this.soap(this.#device.avTransport, "Play", { InstanceID: 0, Speed: 1 }, this.#loadTimeoutMs);
   }
 
   async pause(): Promise<void> {
