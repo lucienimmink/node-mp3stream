@@ -22,7 +22,7 @@
     "ajv-formats": "3.0.1",
     "bcryptjs": "3.0.3",
     "dotenv": "18.0.10",
-    "hono": "5.0.4",
+    "hono": "5.0.5",
     "prompts": "2.4.2",
     "scanner.py": "3.4.0",
     "winston": "3.19.0",
