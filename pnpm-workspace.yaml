@@ -2,4 +2,4 @@ packages:
   - tools/*
 minimumReleaseAgeExclude:
   - '@addasoft/titleformat@1.0.0'
-  - scanner.py@3.4.0
+  - scanner.py@3.4.1
