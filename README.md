@@ -300,8 +300,19 @@ with Docker Compose, give the container the same file as its environment
 settings, such as tokens for OpenTelemetry. Earlier images had `.env.docker`
 inside them.
 
+The published image, `jsmusicdb/node-mp3stream:latest`, is for Intel and AMD
+(`linux/amd64`) and for 64-bit ARM (`linux/arm64`), such as many NASes and a
+Raspberry Pi 3 or newer with a 64-bit system. Docker picks the right one by
+itself. There is none for 32-bit ARM, as Node.js no longer has an image for it.
+
 Build the container by issuing the command
 `pnpm run docker:build`
+
+That builds both, and `pnpm run docker:push` publishes them under the one name.
+It needs Docker's containerd image store, which keeps images for several
+platforms, and QEMU to run the other platform's build steps:
+`docker run --privileged --rm tonistiigi/binfmt --install arm64`. To build only
+for your own machine: `docker build -t jsmusicdb/node-mp3stream:latest .`
 
 To run it deamonized
 `pnpm run docker:run`

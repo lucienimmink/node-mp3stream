@@ -46,7 +46,7 @@
     "test:contract": "node --test test/contract/*.test.ts",
     "test:integration": "node --test test/integration/*.test.ts",
     "validate": "pnpm run spec:lint && pnpm run spec:bundle && pnpm run spec:generate && pnpm run spec:check && pnpm run typecheck && pnpm run test",
-    "docker:build": "docker build -t jsmusicdb/node-mp3stream:latest .",
+    "docker:build": "docker build --platform linux/amd64,linux/arm64 -t jsmusicdb/node-mp3stream:latest .",
     "docker:run": "docker run --env-file .env.docker --mount source=music-share,target=/mnt/music --mount source=jsmusicdb-data,target=/app/public/data -p 16882:16882 jsmusicdb/node-mp3stream:latest",
     "docker:push": "docker push jsmusicdb/node-mp3stream:latest",
     "postversion": "git push && git push --tags"
