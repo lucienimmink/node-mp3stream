@@ -1,7 +1,7 @@
 FROM node:26.15.1-alpine
 
 # renovate: datasource=npm depName=pnpm
-ARG PNPM_VERSION=12.30.1
+ARG PNPM_VERSION=12.31.0
 RUN npm install --global pnpm@${PNPM_VERSION}
 
 RUN apk add --no-cache python3 py3-mutagen \
