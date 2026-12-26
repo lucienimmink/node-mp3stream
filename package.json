@@ -52,7 +52,7 @@
     "postversion": "git push && git push --tags"
   },
   "devDependencies": {
-    "@redocly/cli": "2.98.0",
+    "@redocly/cli": "2.99.0",
     "@types/node": "26.6.12",
     "@types/yauzl": "3.4.0",
     "typescript": "7.1.2"
