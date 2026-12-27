@@ -280,7 +280,8 @@ can't be picked there in turn.
 ### Following another JSMusicDB app
 
 An app can also follow what another one plays of its own: it shows the track,
-the queue and the position, and presses the buttons of that app. The music
+the queue and the position, presses the buttons of that app, and adds albums to
+its queue when that app is new enough to take them. The music
 stays with the app that plays, which also scrobbles it, and goes on when the
 one that follows goes away. The same apps take part, with the same preference
 and for the same account only. The server passes the commands on and keeps the

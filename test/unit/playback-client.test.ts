@@ -25,7 +25,7 @@ const track = (file: string, id: string, extra: object = {}) => ({
 });
 
 /** A service with one window of account "anna", whose stream is open while `open` is. */
-function setup(options: { remoteError?: "QUEUE_CHANGED"; answer?: boolean; answerMs?: number; graceMs?: number; now?: () => number } = {}) {
+function setup(options: { remoteError?: "QUEUE_CHANGED" | "MEDIA_NOT_FOUND"; answer?: boolean; answerMs?: number; graceMs?: number; now?: () => number } = {}) {
   const commands: Command[] = [];
   const remotes: any[] = [];
   const events: { event: string; data: any; targetId?: string; account?: string }[] = [];
@@ -379,6 +379,31 @@ test("a follower's command fails with the window's error, or without an answer",
   silent.service.publishNowPlaying("anna", CLIENT, { ...playing, queue });
   await assert.rejects(silent.service.remote(TARGET, "anna", { type: "play" }), code("COMMAND_TIMEOUT"));
   silent.service.stop();
+});
+
+test("tracks are added only to a window that said it takes them", async () => {
+  const { service, remotes, events } = setup();
+  await register(service);
+  service.publishNowPlaying("anna", CLIENT, { ...playing, queue });
+  assert.ok(!("append" in service.list("anna")[0]!.capabilities));
+  await assert.rejects(service.remote(TARGET, "anna", { type: "append", trackIds: ["t8", "t9"] }), code("UNSUPPORTED_OPERATION"));
+  assert.deepEqual(remotes, []);
+
+  // updated meanwhile: it registers again, now with append
+  await service.registerClient("anna", CLIENT, { name: "Desktop", kind: "computer", formats: ["audio/flac"], append: true });
+  assert.equal(events.at(-1)?.event, "playback.target-updated");
+  assert.equal(events.at(-1)?.data.target.capabilities.append, true);
+  await service.remote(TARGET, "anna", { type: "append", trackIds: ["t8", "t9"] });
+  assert.deepEqual(remotes.map(({ command }) => command), [{ type: "append", trackIds: ["t8", "t9"] }]);
+  service.stop();
+});
+
+test("a window that has none of the added tracks says so", async () => {
+  const { service } = setup({ remoteError: "MEDIA_NOT_FOUND" });
+  await service.registerClient("anna", CLIENT, { name: "Desktop", kind: "computer", append: true });
+  service.publishNowPlaying("anna", CLIENT, { ...playing, queue });
+  await assert.rejects(service.remote(TARGET, "anna", { type: "append", trackIds: ["t8"] }), code("MEDIA_NOT_FOUND"));
+  service.stop();
 });
 
 test("following leaves a session of Play on alone", async () => {

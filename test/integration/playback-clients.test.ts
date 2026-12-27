@@ -183,6 +183,8 @@ test("a window is followed: what it plays, and its buttons", async () => {
 
   assert.equal((await remote(anna, { type: "seek" })).status, 400);
   assert.equal((await remote(bert, { type: "next" })).status, 404);
+  assert.equal((await remote(anna, { type: "append", trackIds: [] })).status, 400);
+  assert.equal((await remote(anna, { type: "append", trackIds: ["t3"] })).status, 422);
   const pressed = remote(anna, { type: "next" });
   const command = await window.next("playback.remote");
   assert.equal(command.data.from, "Android phone");
@@ -191,6 +193,16 @@ test("a window is followed: what it plays, and its buttons", async () => {
     method: "POST", body: JSON.stringify({ requestId: command.data.requestId, state: { transport: "playing" } }),
   });
   assert.equal((await pressed).status, 204);
+
+  const takesMore = JSON.stringify({ ...JSON.parse(registration), append: true });
+  assert.equal((await request(anna, `/api/playback/clients/${CLIENT}`, { method: "PUT", body: takesMore })).status, 204);
+  const added = remote(anna, { type: "append", trackIds: ["t3"] });
+  const append = await window.next("playback.remote");
+  assert.deepEqual(append.data.command, { type: "append", trackIds: ["t3"] });
+  await request(anna, `/api/playback/clients/${CLIENT}/reports`, {
+    method: "POST", body: JSON.stringify({ requestId: append.data.requestId, state: { transport: "playing" } }),
+  });
+  assert.equal((await added).status, 204);
   await request(anna, `/api/playback/clients/${CLIENT}`, { method: "DELETE" });
   await window.cancel();
   await phone.cancel();

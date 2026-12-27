@@ -183,7 +183,7 @@ export class PlaybackService {
       name: registration.name,
       kind: registration.kind,
       available: true,
-      capabilities: { play: true, pause: true, stop: true, seek: true, volume: false, mute: false },
+      capabilities: { play: true, pause: true, stop: true, seek: true, volume: false, mute: false, ...(registration.append && { append: true }) },
       ...(registration.formats !== undefined && { formats: [...registration.formats] }),
     };
     if (existing?.client) {
@@ -272,9 +272,13 @@ export class PlaybackService {
 
   /** A button of a window, pressed on one that follows it. */
   async remote(targetId: string, account: string | undefined, command: RemoteCommand, from?: string): Promise<void> {
-    const { client } = this.#find(targetId, account);
+    const { client, target } = this.#find(targetId, account);
     if (!client) throw new PlaybackError("UNSUPPORTED_OPERATION", "Only a JSMusicDB window can be followed.");
     if (!client.nowPlaying) throw new PlaybackError("TARGET_UNAVAILABLE", "This JSMusicDB window can't be followed.");
+    // an older JSMusicDB wouldn't know the command
+    if (command.type === "append" && !target.capabilities.append) {
+      throw new PlaybackError("UNSUPPORTED_OPERATION", "This JSMusicDB window can't add to what it plays.");
+    }
     await client.renderer.remote(command, from);
   }
 
