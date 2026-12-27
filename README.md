@@ -170,8 +170,12 @@ time. When another scan holds the lock (a cron job, or a scan from another
 machine over SMB to the same `MUSICDB`), the server reports `scanning`,
 tries again every minute and gives up after an hour.
 
-A reverse proxy that compresses JSON makes the collection several times
-smaller to download.
+The server compresses the collection with Brotli or gzip, which makes it about
+five times smaller to download, and keeps the result in memory until a scan
+writes it again. A client that has the latest version gets a `304 Not
+Modified` (`ETag` and `Last-Modified`), and downloads nothing. A reverse proxy
+doesn't have to compress it, but has to pass `Accept-Encoding` and
+`If-None-Match`, as they do unless told otherwise.
 
 ## Remote playback
 

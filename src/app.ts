@@ -2,6 +2,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import pkg from "../package.json" with { type: "json" };
 import { cacheStaticFiles, revalidate } from "./middleware/cacheHeaders.ts";
+import { collection } from "./middleware/collection.ts";
 import { cors } from "./middleware/cors.ts";
 import { denySecureFiles } from "./middleware/denySecureFiles.ts";
 import { errorResponse } from "./middleware/errorHandler.ts";
@@ -38,5 +39,6 @@ app.route("/", uploadRoutes);
 app.get("/version", (c) => c.json({ version: pkg.version }));
 
 app.use("*", cacheStaticFiles);
+app.use("/data/node-music.v2.json", collection("./public/data/node-music.v2.json"));
 app.use("*", serveStatic({ root: "./public" }));
 app.notFound((c) => c.text("Not Found", 404));
