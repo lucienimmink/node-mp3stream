@@ -77,16 +77,20 @@ mediaRoutes.get("/api/media/:token", async (c) => {
   }
 });
 
+/** Closing the response early destroys the file stream with an AbortError; any other error is the file's own. */
+const isReadError = (error: Error | null | undefined) => !!error && error.name !== "AbortError";
+
 /** Records how sending an audio file ended, which is long after the response has started. */
 function followMediaStream(c: Context, stream: fs.ReadStream, mediaId: string): void {
   const span = holdRequestSpan(c);
   stream.on("error", (error) => {
+    if (!isReadError(error)) return;
     logger.error(`Reading audio ${mediaId} failed after ${stream.bytesRead} bytes: ${error.message}`);
     span?.setStatus({ code: SpanStatusCode.ERROR, message: "Reading the file failed" });
   });
   stream.on("close", () => {
     // A browser often closes early: it has buffered enough, or the listener skipped the track.
-    const outcome = stream.errored ? "read-error" : stream.readableEnded ? "complete" : "closed-by-client";
+    const outcome = isReadError(stream.errored) ? "read-error" : stream.readableEnded ? "complete" : "closed-by-client";
     span?.setAttributes({ "media.outcome": outcome, "media.bytes_read": stream.bytesRead });
     span?.end();
   });
