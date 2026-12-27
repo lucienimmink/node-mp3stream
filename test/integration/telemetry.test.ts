@@ -39,7 +39,8 @@ const logLines: SentLog[] = [];
 let everything = "";
 const directory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-telemetry-"));
 const musicRoot = path.join(directory, "music");
-const audio = Buffer.alloc(300_000, 7);
+// Too large for the socket buffers, so a request can be closed while it is still being sent.
+const audio = Buffer.alloc(20_000_000, 7);
 const jwtSecret = "telemetry-test-secret-of-at-least-32-characters";
 let collector: http.Server;
 let server: ChildProcess;
@@ -132,6 +133,7 @@ function everythingArrived(mediaId: string): boolean {
     spans.some((span) => span.name === name && attribute(span, "http.response.status_code") === status);
   const hasLine = (text: string) => logLines.some((line) => line.body.stringValue?.includes(text));
   return hasSpan("POST /api/media", 201)
+    && hasSpan("GET /api/media/:token", 200)
     && hasSpan("GET /api/media/:token", 206)
     && hasSpan("GET /api/media/:token", 500)
     && hasSpan("GET static", 404)
@@ -217,6 +219,10 @@ test("a request, its audio and its log lines end up in the caller's trace", asyn
   const ranged = await fetch(url, { headers: { Range: "bytes=0-99" } });
   assert.equal((await ranged.arrayBuffer()).byteLength, 100);
   assert.equal((await fetch(url, { method: "HEAD" })).status, 200);
+  // Skipping the track: the browser closes the connection with most of the file still to come.
+  const skipped = await fetch(url);
+  assert.equal(skipped.status, 200);
+  await skipped.body?.cancel();
   // The file disappears after its address was made: a 500 the app used to keep to itself.
   rmSync(path.join(musicRoot, "track.mp3"));
   assert.equal((await fetch(url)).status, 500);
@@ -250,6 +256,12 @@ test("a request, its audio and its log lines end up in the caller's trace", asyn
   assert.equal(complete.parentSpanId, post.spanId);
   assert.equal(attribute(complete, "media.outcome"), "complete");
   assert.equal(attribute(complete, "media.bytes_read"), 100);
+
+  const closed = audioSpans.find((span) => attribute(span, "http.response.status_code") === 200);
+  assert.ok(closed, "the skipped audio request joined the trace");
+  assert.equal(attribute(closed, "media.outcome"), "closed-by-client");
+  assert.notEqual(closed.status.code, 2);
+  assert.ok(!logLines.some((line) => line.body.stringValue?.startsWith("Reading audio")), "closing early is not an error");
 
   const failed = audioSpans.find((span) => attribute(span, "http.response.status_code") === 500);
   assert.ok(failed, "the failed audio request joined the trace");
