@@ -154,6 +154,48 @@ test("a window is played on through its event stream, by its own account only", 
   await window.cancel();
 });
 
+test("a window is followed: what it plays, and its buttons", async () => {
+  const window = events(await request(anna, `/stream?clientId=${CLIENT}`));
+  const phone = events(await request(anna, "/stream"));
+  await phone.next("library.scan-progress");
+  const publish = (body: object) => request(anna, `/api/playback/clients/${CLIENT}/now-playing`, { method: "PUT", body: JSON.stringify(body) });
+  const remote = (token: string, body: object) => request(token, `/api/playback/targets/${TARGET}/remote`, {
+    method: "POST", headers: { "X-Client-Name": encodeURIComponent("Android phone") }, body: JSON.stringify(body),
+  });
+  assert.equal((await publish({ transport: "idle" })).status, 404);
+  assert.equal((await request(anna, `/api/playback/clients/${CLIENT}`, { method: "PUT", body: registration })).status, 204);
+
+  const state = { transport: "paused", trackId: "t1", positionMs: 1000, revision: "q1", index: 0 };
+  const queue = { name: "Opeth", trackIds: ["t1", "t2"] };
+  const refused = await publish(state);
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).error.code, "QUEUE_CHANGED");
+  assert.equal((await publish({ transport: "playing", index: 0 })).status, 400);
+  assert.equal((await publish({ ...state, queue })).status, 204);
+  const heard = await phone.next("playback.now-playing");
+  assert.equal(heard.targetId, TARGET);
+  assert.deepEqual(heard.data, state);
+
+  const url = `/api/playback/targets/${TARGET}/now-playing`;
+  assert.deepEqual(await (await request(anna, url)).json(), { ...state, queue });
+  assert.equal((await request(bert, url)).status, 404);
+  assert.deepEqual((await (await request(anna, "/api/playback/targets")).json()).targets[0].nowPlaying, state);
+
+  assert.equal((await remote(anna, { type: "seek" })).status, 400);
+  assert.equal((await remote(bert, { type: "next" })).status, 404);
+  const pressed = remote(anna, { type: "next" });
+  const command = await window.next("playback.remote");
+  assert.equal(command.data.from, "Android phone");
+  assert.deepEqual(command.data.command, { type: "next" });
+  await request(anna, `/api/playback/clients/${CLIENT}/reports`, {
+    method: "POST", body: JSON.stringify({ requestId: command.data.requestId, state: { transport: "playing" } }),
+  });
+  assert.equal((await pressed).status, 204);
+  await request(anna, `/api/playback/clients/${CLIENT}`, { method: "DELETE" });
+  await window.cancel();
+  await phone.cancel();
+});
+
 test("X-Client-Name is allowed across origins", async () => {
   const response = await app.request("/api/playback/targets", { method: "OPTIONS", headers: { Origin: "https://example.org", "Access-Control-Request-Method": "GET" } });
   assert.match(response.headers.get("access-control-allow-headers") ?? "", /X-Client-Name/);

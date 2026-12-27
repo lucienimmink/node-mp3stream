@@ -7,13 +7,19 @@ import type { Capabilities, HandoverPlaylist, Renderer, RendererMedia, RendererS
 type Schemas = components["schemas"];
 export type ClientReport = Schemas["PlaybackClientReport"];
 export type ClientCommand = Schemas["PlaybackCommandEventData"];
+export type RemoteCommand = Schemas["PlaybackRemoteCommand"];
+export type RemoteEvent = Schemas["PlaybackRemoteEventData"];
 
 /** How long a window has to answer a command. */
 const ANSWER_MS = 5000;
+/** Starts the request ids of a follower's commands: their answers say nothing about the target. */
+const REMOTE_PREFIX = "f";
 
 export interface ClientRendererOptions {
   /** Sends a command to the window; false when it has no event stream open. */
   send: (command: ClientCommand) => boolean;
+  /** Sends it a command of a window that follows it; false as for send. */
+  sendRemote?: (event: RemoteEvent) => boolean;
   formats?: string[] | undefined;
   answerMs?: number;
   now?: () => number;
@@ -134,8 +140,10 @@ export class ClientRenderer implements Renderer {
 
   /** A report from the window: its state, and the answer to a command when it has a requestId. */
   report(report: ClientReport): void {
-    this.#state = { ...report.state };
-    this.#reportedAt = this.#now();
+    if (!report.requestId?.startsWith(REMOTE_PREFIX)) {
+      this.#state = { ...report.state };
+      this.#reportedAt = this.#now();
+    }
     if (report.requestId === undefined) return;
     const pending = this.#pending.get(report.requestId);
     if (!pending) return;
@@ -154,8 +162,24 @@ export class ClientRenderer implements Renderer {
     this.#pending.clear();
   }
 
+  /** A button of the window, pressed on one that follows it: the music stays the window's own. */
+  remote(command: RemoteCommand, from: string | undefined): Promise<void> {
+    return this.#request(REMOTE_PREFIX, (requestId) =>
+      this.#options.sendRemote?.({ requestId, ...(from !== undefined && { from }), command }) ?? false);
+  }
+
   #command(command: Omit<ClientCommand, "requestId" | "from">): Promise<void> {
-    const requestId = `r${++this.#nextRequest}`;
+    return this.#request("r", (requestId) => this.#options.send({
+      ...command,
+      requestId,
+      ...(this.controller !== undefined && { from: this.controller }),
+      ...(this.controllerTargetId !== undefined && { fromTargetId: this.controllerTargetId }),
+    }));
+  }
+
+  /** Sends a command, and waits for the report that answers it. */
+  #request(prefix: string, send: (requestId: string) => boolean): Promise<void> {
+    const requestId = `${prefix}${++this.#nextRequest}`;
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(requestId);
@@ -163,13 +187,7 @@ export class ClientRenderer implements Renderer {
       }, this.#options.answerMs ?? ANSWER_MS);
       timer.unref();
       this.#pending.set(requestId, { resolve, reject, timer });
-      const sent = this.#options.send({
-        ...command,
-        requestId,
-        ...(this.controller !== undefined && { from: this.controller }),
-        ...(this.controllerTargetId !== undefined && { fromTargetId: this.controllerTargetId }),
-      });
-      if (sent) return;
+      if (send(requestId)) return;
       clearTimeout(timer);
       this.#pending.delete(requestId);
       reject(new PlaybackError("TARGET_UNAVAILABLE", "The JSMusicDB window is not connected."));

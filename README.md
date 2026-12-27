@@ -273,6 +273,15 @@ The app that plays gets the whole playlist and moves on to the next track by
 itself, without a gap; the server follows it. The app that controls it
 can't be picked there in turn.
 
+### Following another JSMusicDB app
+
+An app can also follow what another one plays of its own: it shows the track,
+the queue and the position, and presses the buttons of that app. The music
+stays with the app that plays, which also scrobbles it, and goes on when the
+one that follows goes away. The same apps take part, with the same preference
+and for the same account only. The server passes the commands on and keeps the
+latest of what each app plays, in memory only.
+
 ## HTTPS
 
 The server only speaks plain HTTP. Put it behind a reverse proxy, such as

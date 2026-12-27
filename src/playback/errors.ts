@@ -19,6 +19,8 @@ const STATUS: Record<PlaybackErrorCode, number> = {
   // a JSMusicDB window: the browser won't start sound yet, or it took the music over
   AUTOPLAY_BLOCKED: 409,
   TAKEN_OVER: 409,
+  // what a window plays: the queue is another one by now, or was never sent
+  QUEUE_CHANGED: 409,
   INTERNAL_ERROR: 500,
 };
 

@@ -7,7 +7,7 @@ import { findCachedArtwork } from "../library/artwork.ts";
 import { createMediaResource, mimeTypeOf, publicBaseUrl, rendererBaseUrl, revokeMediaToken } from "../library/media.ts";
 import { hasClientStream, publishSse, sendToClient } from "../platform/events.ts";
 import { CastRenderer } from "./cast.ts";
-import { ClientRenderer, type ClientReport } from "./client.ts";
+import { ClientRenderer, type ClientReport, type RemoteCommand } from "./client.ts";
 import { DlnaRenderer } from "./dlna.ts";
 import { PlaybackError } from "./errors.ts";
 import type { Renderer } from "./renderer.ts";
@@ -17,6 +17,8 @@ import { fetchDeviceDescription, listenSsdp, searchSsdp, type SsdpAnnouncement }
 
 export type PlaybackTarget = components["schemas"]["PlaybackTarget"];
 export type ClientRegistration = components["schemas"]["PlaybackClientRegistration"];
+export type NowPlaying = components["schemas"]["PlaybackNowPlaying"];
+type Queue = components["schemas"]["PlaybackQueue"];
 
 const logger = createLogger("playback");
 const DISCOVERY_INTERVAL_MS = 5 * 60 * 1000;
@@ -52,6 +54,10 @@ interface Entry {
     removal?: NodeJS.Timeout;
     /** When the window last registered or reported: its heartbeat. */
     seenAt: number;
+    /** What it plays of its own, without the queue, and when it said so; undefined until it does. */
+    nowPlaying?: { state: NowPlaying; at: number };
+    /** The queue it last sent, by its revision. */
+    queue?: { revision: string; queue: Queue };
   };
 }
 
@@ -116,7 +122,19 @@ export class PlaybackService {
   list(account?: string): PlaybackTarget[] {
     return [...this.#entries.values()]
       .filter((entry) => this.#sees(entry, account))
-      .map((entry) => structuredClone(entry.target));
+      .map((entry) => {
+        const nowPlaying = this.#nowPlaying(entry);
+        return { ...structuredClone(entry.target), ...(nowPlaying && { nowPlaying }) };
+      });
+  }
+
+  /** What a window plays of its own, its position moved on by the time since; undefined when nothing. */
+  #nowPlaying(entry: Entry): NowPlaying | undefined {
+    const known = entry.client?.nowPlaying;
+    if (!known || known.state.transport === "idle") return undefined;
+    const { state, at } = known;
+    if (state.transport !== "playing" || state.positionMs === undefined) return { ...state };
+    return { ...state, positionMs: Math.min(state.positionMs + this.#now() - at, state.durationMs ?? Infinity) };
   }
 
   #sees(entry: Entry, account: string | undefined): boolean {
@@ -179,6 +197,7 @@ export class PlaybackService {
     const clients = this.#options.clients;
     const renderer = new ClientRenderer({
       send: (command) => clients.send(clientId, account, "playback.command", command, id),
+      sendRemote: (event) => clients.send(clientId, account, "playback.remote", event, id),
       formats: target.formats,
       ...(this.#options.clientAnswerMs !== undefined && { answerMs: this.#options.clientAnswerMs }),
     });
@@ -223,6 +242,40 @@ export class PlaybackService {
     entry.client.seenAt = this.#now();
     entry.client.renderer.report(report);
     if (report.error?.code === "TAKEN_OVER" && report.requestId === undefined) entry.session.end("TAKEN_OVER");
+  }
+
+  /** What a window plays of its own, for the account's windows to follow. */
+  publishNowPlaying(account: string | undefined, clientId: string, { queue, ...state }: NowPlaying): void {
+    const entry = this.#entries.get(clientTargetId(clientId));
+    if (!entry?.client || entry.client.account !== account) {
+      throw new PlaybackError("TARGET_NOT_FOUND", "Playback target was not found.");
+    }
+    const { client } = entry;
+    client.seenAt = this.#now();
+    if (state.revision !== undefined) {
+      if (queue) client.queue = { revision: state.revision, queue };
+      else if (client.queue?.revision !== state.revision) throw new PlaybackError("QUEUE_CHANGED", "Send the queue of this revision.");
+    }
+    client.nowPlaying = { state, at: this.#now() };
+    this.#publishFor(entry, "playback.now-playing", state);
+  }
+
+  /** What a window plays of its own, with its queue: for one that follows it. */
+  nowPlaying(targetId: string, account?: string): NowPlaying {
+    const entry = this.#find(targetId, account);
+    const state = this.#nowPlaying(entry);
+    if (!state) throw new PlaybackError("TARGET_NOT_FOUND", "The target plays nothing that can be followed.");
+    const known = entry.client?.queue;
+    // a dropped file alone has no queue
+    return { ...state, queue: known && known.revision === state.revision ? known.queue : { trackIds: [] } };
+  }
+
+  /** A button of a window, pressed on one that follows it. */
+  async remote(targetId: string, account: string | undefined, command: RemoteCommand, from?: string): Promise<void> {
+    const { client } = this.#find(targetId, account);
+    if (!client) throw new PlaybackError("UNSUPPORTED_OPERATION", "Only a JSMusicDB window can be followed.");
+    if (!client.nowPlaying) throw new PlaybackError("TARGET_UNAVAILABLE", "This JSMusicDB window can't be followed.");
+    await client.renderer.remote(command, from);
   }
 
   /** A window's event stream opened: it stays. */

@@ -25,8 +25,9 @@ const track = (file: string, id: string, extra: object = {}) => ({
 });
 
 /** A service with one window of account "anna", whose stream is open while `open` is. */
-function setup(options: { answer?: boolean; answerMs?: number; graceMs?: number; now?: () => number } = {}) {
+function setup(options: { remoteError?: "QUEUE_CHANGED"; answer?: boolean; answerMs?: number; graceMs?: number; now?: () => number } = {}) {
   const commands: Command[] = [];
+  const remotes: any[] = [];
   const events: { event: string; data: any; targetId?: string; account?: string }[] = [];
   const streams = { open: true };
   const window = { transport: "idle" as string, positionMs: 0 };
@@ -41,7 +42,18 @@ function setup(options: { answer?: boolean; answerMs?: number; graceMs?: number;
     clients: {
       has: (clientId, account) => streams.open && clientId === CLIENT && account === "anna",
       send: (clientId, account, event, data) => {
-        if (!streams.open || clientId !== CLIENT || account !== "anna" || event !== "playback.command") return false;
+        if (!streams.open || clientId !== CLIENT || account !== "anna") return false;
+        if (event === "playback.remote") {
+          const { requestId } = data as { requestId: string };
+          remotes.push(data);
+          if (options.answer !== false) queueMicrotask(() => service.reportClient("anna", CLIENT, {
+            requestId,
+            ...(options.remoteError && { error: { code: options.remoteError, message: "Another queue" } }),
+            state: { transport: "paused", trackId: "own", positionMs: 1 },
+          }));
+          return true;
+        }
+        if (event !== "playback.command") return false;
         const command = data as Command;
         commands.push(command);
         if (options.answer !== false) {
@@ -59,7 +71,7 @@ function setup(options: { answer?: boolean; answerMs?: number; graceMs?: number;
       },
     },
   });
-  return { service, commands, events, streams, window };
+  return { service, commands, remotes, events, streams, window };
 }
 
 const register = (service: InstanceType<typeof PlaybackService>, name = "Desktop") =>
@@ -275,5 +287,112 @@ test("a window that stops renewing its registration goes, even with its stream o
   service.sweepClients();
   assert.deepEqual(service.list("anna"), []);
   assert.equal(events.at(-1)?.event, "playback.target-removed");
+  service.stop();
+});
+
+const code = (expected: string) => (error: unknown) => error instanceof PlaybackError && error.code === expected;
+const playing = { transport: "playing" as const, trackId: "t1", positionMs: 1000, durationMs: 60_000, shuffled: false, revision: "q1", index: 0 };
+const queue = { name: "Opeth", trackIds: ["t1", "t2"] };
+
+test("what a window plays goes to its account without the queue, and is there with it", async () => {
+  let now = 0;
+  const { service, events } = setup({ now: () => now });
+  await register(service);
+  assert.equal(service.list("anna")[0]?.nowPlaying, undefined);
+  assert.throws(() => service.nowPlaying(TARGET, "anna"), code("TARGET_NOT_FOUND"));
+  service.publishNowPlaying("anna", CLIENT, { ...playing, queue });
+  assert.deepEqual(events.at(-1), { event: "playback.now-playing", data: playing, targetId: TARGET, account: "anna" });
+  now = 5000;
+  assert.deepEqual(service.list("anna")[0]?.nowPlaying, { ...playing, positionMs: 6000 });
+  assert.deepEqual(service.nowPlaying(TARGET, "anna"), { ...playing, positionMs: 6000, queue });
+  now = 80_000;
+  assert.equal(service.nowPlaying(TARGET, "anna").positionMs, 60_000);
+  service.publishNowPlaying("anna", CLIENT, { ...playing, transport: "paused", trackId: "t2", index: 1 });
+  now = 90_000;
+  assert.deepEqual(service.nowPlaying(TARGET, "anna"), { ...playing, transport: "paused", trackId: "t2", index: 1, queue });
+  service.publishNowPlaying("anna", CLIENT, { transport: "idle" });
+  assert.equal(service.list("anna")[0]?.nowPlaying, undefined);
+  assert.throws(() => service.nowPlaying(TARGET, "anna"), code("TARGET_NOT_FOUND"));
+  service.stop();
+});
+
+test("a revision whose queue the server doesn't have is refused, and what it had stays", async () => {
+  const { service, events } = setup();
+  await register(service);
+  assert.throws(() => service.publishNowPlaying("anna", CLIENT, playing), code("QUEUE_CHANGED"));
+  service.publishNowPlaying("anna", CLIENT, { ...playing, transport: "paused", queue });
+  const before = events.length;
+  assert.throws(() => service.publishNowPlaying("anna", CLIENT, { ...playing, revision: "q2" }), code("QUEUE_CHANGED"));
+  assert.equal(events.length, before);
+  assert.equal(service.nowPlaying(TARGET, "anna").revision, "q1");
+  service.stop();
+});
+
+test("another account neither sees nor controls what a window plays", async () => {
+  const { service, remotes } = setup();
+  await register(service);
+  service.publishNowPlaying("anna", CLIENT, { ...playing, queue });
+  assert.throws(() => service.publishNowPlaying("bert", CLIENT, { transport: "idle" }), code("TARGET_NOT_FOUND"));
+  assert.throws(() => service.nowPlaying(TARGET, "bert"), code("TARGET_NOT_FOUND"));
+  await assert.rejects(service.remote(TARGET, "bert", { type: "pause" }), code("TARGET_NOT_FOUND"));
+  assert.deepEqual(remotes, []);
+  service.stop();
+});
+
+test("renewing a registration keeps what the window plays; removing it doesn't", async () => {
+  const { service, events } = setup();
+  await register(service);
+  service.publishNowPlaying("anna", CLIENT, { ...playing, transport: "paused", queue });
+  await register(service, "Study");
+  assert.deepEqual(events.at(-1)?.data.target.nowPlaying, undefined);
+  assert.equal(service.nowPlaying(TARGET, "anna").trackId, "t1");
+  service.unregisterClient("anna", CLIENT);
+  await register(service);
+  assert.throws(() => service.nowPlaying(TARGET, "anna"), code("TARGET_NOT_FOUND"));
+  service.stop();
+});
+
+test("a follower's command goes to the window with who sent it, once it can be followed", async () => {
+  const { service, remotes } = setup();
+  await register(service);
+  await assert.rejects(service.remote(TARGET, "anna", { type: "next" }), code("TARGET_UNAVAILABLE"));
+  service.publishNowPlaying("anna", CLIENT, { ...playing, queue });
+  await service.remote(TARGET, "anna", { type: "next" }, "Android phone");
+  await service.remote(TARGET, "anna", { type: "jump", revision: "q1", index: 1 });
+  assert.deepEqual(remotes.map(({ requestId: _id, ...rest }) => rest), [
+    { from: "Android phone", command: { type: "next" } },
+    { command: { type: "jump", revision: "q1", index: 1 } },
+  ]);
+  service.stop();
+});
+
+test("a follower's command fails with the window's error, or without an answer", async () => {
+  const refusing = setup({ remoteError: "QUEUE_CHANGED" });
+  await register(refusing.service);
+  refusing.service.publishNowPlaying("anna", CLIENT, { ...playing, queue });
+  await assert.rejects(refusing.service.remote(TARGET, "anna", { type: "jump", revision: "q0", index: 1 }), code("QUEUE_CHANGED"));
+  refusing.streams.open = false;
+  await assert.rejects(refusing.service.remote(TARGET, "anna", { type: "play" }), code("TARGET_UNAVAILABLE"));
+  refusing.service.stop();
+  const silent = setup({ answer: false, answerMs: 30 });
+  await register(silent.service);
+  silent.service.publishNowPlaying("anna", CLIENT, { ...playing, queue });
+  await assert.rejects(silent.service.remote(TARGET, "anna", { type: "play" }), code("COMMAND_TIMEOUT"));
+  silent.service.stop();
+});
+
+test("following leaves a session of Play on alone", async () => {
+  const { service, events } = setup();
+  await register(service);
+  const session = service.session(TARGET, "anna");
+  await session.load(track("01 The Leper Affinity.flac", "t1"));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  service.publishNowPlaying("anna", CLIENT, { ...playing, transport: "paused", queue });
+  await service.remote(TARGET, "anna", { type: "pause" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  // the answer said paused, on another track: not the session's state
+  assert.equal(session.state().transport, "playing");
+  assert.equal(session.state().trackId, "t1");
+  assert.ok(!events.some((event) => event.event === "playback.ended"));
   service.stop();
 });

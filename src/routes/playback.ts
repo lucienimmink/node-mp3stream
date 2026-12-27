@@ -3,11 +3,11 @@ import { Hono, type Context } from "hono";
 import { accountName, bearerAuth } from "../middleware/bearerAuth.ts";
 import { validateJsonBody } from "../openapi/validation.ts";
 import createLogger from "../platform/logger.ts";
-import type { ClientReport } from "../playback/client.ts";
+import type { ClientReport, RemoteCommand } from "../playback/client.ts";
 import { PlaybackError } from "../playback/errors.ts";
 import { markFailed } from "../playback/spans.ts";
 import type { HandoverPlaylist } from "../playback/renderer.ts";
-import { getPlaybackService, remotePlaybackEnabled, type ClientRegistration } from "../playback/service.ts";
+import { getPlaybackService, remotePlaybackEnabled, type ClientRegistration, type NowPlaying } from "../playback/service.ts";
 import type { LoadRequest, QueueItem } from "../playback/session.ts";
 import { forLog } from "../platform/requestPath.ts";
 
@@ -32,8 +32,8 @@ const playbackRoute = (handler: (c: Context, targetId: string) => Response | Pro
       return await handler(c, targetId);
     } catch (error) {
       // on the request's span, with the device's answer in the log, so Grafana shows why;
-      // a window that took the music over is no failure
-      const failed = !(error instanceof PlaybackError && error.code === "TAKEN_OVER");
+      // a window that took the music over is no failure, nor is a queue that changed meanwhile
+      const failed = !(error instanceof PlaybackError && (error.code === "TAKEN_OVER" || error.code === "QUEUE_CHANGED"));
       if (failed) markFailed(trace.getActiveSpan(), error);
       if (error instanceof PlaybackError) {
         if (failed) logger.warn(`Playback on ${forLog(targetId)} failed: ${error.code}: ${error.message}`);
@@ -86,6 +86,11 @@ playbackRoutes.post("/api/playback/clients/:clientId/reports", bearerAuth, valid
   return c.body(null, 204);
 }));
 
+playbackRoutes.put("/api/playback/clients/:clientId/now-playing", bearerAuth, validateJsonBody("publishPlaybackClientNowPlaying"), clientRoute(async (c, clientId) => {
+  getPlaybackService().publishNowPlaying(accountName(c), clientId, await c.req.json<NowPlaying>());
+  return c.body(null, 204);
+}));
+
 playbackRoutes.post("/api/playback/discover", bearerAuth, playbackRoute((c) => {
   void getPlaybackService().discover();
   return c.body(null, 202);
@@ -131,6 +136,14 @@ playbackRoutes.put("/api/playback/targets/:targetId/volume", bearerAuth, validat
 
 playbackRoutes.get("/api/playback/targets/:targetId/state", bearerAuth, playbackRoute(async (c, targetId) =>
   c.json(await getPlaybackService().knownSession(targetId, accountName(c)).refresh(), 200)));
+
+playbackRoutes.get("/api/playback/targets/:targetId/now-playing", bearerAuth, playbackRoute((c, targetId) =>
+  c.json(getPlaybackService().nowPlaying(targetId, accountName(c)), 200)));
+
+playbackRoutes.post("/api/playback/targets/:targetId/remote", bearerAuth, validateJsonBody("sendPlaybackRemoteCommand"), playbackRoute(async (c, targetId) => {
+  await getPlaybackService().remote(targetId, accountName(c), await c.req.json<RemoteCommand>(), clientName(c));
+  return c.body(null, 204);
+}));
 
 playbackRoutes.get("/api/playback/targets/:targetId/log", bearerAuth, playbackRoute((c, targetId) => {
   const since = c.req.query("since");
