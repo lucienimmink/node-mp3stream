@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import { accountName, bearerAuth } from "../middleware/bearerAuth.ts";
 import { validateJsonBody } from "../openapi/validation.ts";
 import createLogger from "../platform/logger.ts";
-import type { ClientReport, RemoteCommand } from "../playback/client.ts";
+import type { ClientReport, OutputMode, RemoteCommand } from "../playback/client.ts";
 import { PlaybackError } from "../playback/errors.ts";
 import { markFailed } from "../playback/spans.ts";
 import type { HandoverPlaylist, Sound } from "../playback/renderer.ts";
@@ -136,6 +136,12 @@ playbackRoutes.put("/api/playback/targets/:targetId/volume", bearerAuth, validat
 
 playbackRoutes.put("/api/playback/targets/:targetId/sound", bearerAuth, validateJsonBody("setPlaybackTargetSound"), playbackRoute(async (c, targetId) => {
   await control(c, targetId).setSound(await c.req.json<Sound>());
+  return c.body(null, 204);
+}));
+
+playbackRoutes.put("/api/playback/targets/:targetId/output", bearerAuth, validateJsonBody("setPlaybackTargetOutput"), playbackRoute(async (c, targetId) => {
+  const { mode } = await c.req.json<{ mode: OutputMode }>();
+  await getPlaybackService().setOutput(targetId, accountName(c), mode, clientName(c));
   return c.body(null, 204);
 }));
 

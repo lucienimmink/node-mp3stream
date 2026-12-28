@@ -283,6 +283,9 @@ that controls it. The server keeps the last of it while the music plays, in
 memory only, and sends it with every track it starts there. Every other device
 plays as it did.
 
+The DAC player also says whether it has its DAC to itself or shares it with other
+programs, and an app can change that. The player remembers it, not the server.
+
 ### Following another JSMusicDB app
 
 An app can also follow what another one plays of its own: it shows the track,

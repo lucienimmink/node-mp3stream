@@ -252,6 +252,29 @@ test("the sound of a target goes to it through its event stream, within its limi
   await window.cancel();
 });
 
+test("an app has a target share its device", async () => {
+  const window = events(await request(anna, `/stream?clientId=${CLIENT}`));
+  const register = (output: object) => request(anna, `/api/playback/clients/${CLIENT}`, {
+    method: "PUT", body: JSON.stringify({ ...JSON.parse(registration), output }),
+  });
+  const put = (token: string, body: object) => request(token, `/api/playback/targets/${TARGET}/output`, { method: "PUT", body: JSON.stringify(body) });
+  assert.equal((await register({ mode: "loud" })).status, 400);
+  assert.equal((await register({ mode: "exclusive" })).status, 204);
+  assert.equal((await put(anna, { mode: "shared" })).status, 422);
+  assert.equal((await register({ mode: "exclusive", canSwitch: true })).status, 204);
+  assert.equal((await put(bert, { mode: "shared" })).status, 404);
+  assert.equal((await put(anna, { mode: "both" })).status, 400);
+  const switching = put(anna, { mode: "shared" });
+  const command = await window.next("playback.command");
+  assert.deepEqual([command.data.type, command.data.mode], ["output", "shared"]);
+  await request(anna, `/api/playback/clients/${CLIENT}/reports`, {
+    method: "POST", body: JSON.stringify({ requestId: command.data.requestId, state: { transport: "stopped" } }),
+  });
+  assert.equal((await switching).status, 204);
+  await request(anna, `/api/playback/clients/${CLIENT}`, { method: "DELETE" });
+  await window.cancel();
+});
+
 test("X-Client-Name is allowed across origins", async () => {
   const response = await app.request("/api/playback/targets", { method: "OPTIONS", headers: { Origin: "https://example.org", "Access-Control-Request-Method": "GET" } });
   assert.match(response.headers.get("access-control-allow-headers") ?? "", /X-Client-Name/);

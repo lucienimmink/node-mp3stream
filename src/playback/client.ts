@@ -5,6 +5,7 @@ import { PlaybackError } from "./errors.ts";
 import type { Capabilities, HandoverPlaylist, Renderer, RendererMedia, RendererStatus, RendererVolume, Sound } from "./renderer.ts";
 
 type Schemas = components["schemas"];
+export type OutputMode = Schemas["PlaybackOutputMode"];
 export type ClientReport = Schemas["PlaybackClientReport"];
 export type ClientCommand = Schemas["PlaybackCommandEventData"];
 export type RemoteCommand = Schemas["PlaybackRemoteCommand"];
@@ -115,6 +116,11 @@ export class ClientRenderer implements Renderer {
 
   setSound(sound: Sound): Promise<void> {
     return this.#command({ type: "sound", sound });
+  }
+
+  /** To have its audio device to itself, or to share it. */
+  setOutput(mode: OutputMode): Promise<void> {
+    return this.#command({ type: "output", mode });
   }
 
   /** Its report is of the new track already: only where that track starts in its file changed. */

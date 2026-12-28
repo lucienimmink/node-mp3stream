@@ -29,6 +29,7 @@ export const operationImplementations = {
   getPlaybackTargetState: "getPlaybackTargetState",
   setPlaybackTargetNext: "setPlaybackTargetNext",
   setPlaybackTargetSound: "setPlaybackTargetSound",
+  setPlaybackTargetOutput: "setPlaybackTargetOutput",
   registerPlaybackClient: "registerPlaybackClient",
   unregisterPlaybackClient: "unregisterPlaybackClient",
   reportPlaybackClient: "reportPlaybackClient",

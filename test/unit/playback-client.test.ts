@@ -13,7 +13,7 @@ process.env.MUSICPATH = root;
 
 const { PlaybackService } = await import("../../src/playback/service.ts");
 const { PlaybackError } = await import("../../src/playback/errors.ts");
-type Command = { requestId: string; type: string; from?: string; fromTargetId?: string; playlist?: { name?: string; trackIds: string[]; index: number }; mediaPath?: string; trackId?: string; positionMs?: number; autoplay?: boolean; next?: string[]; segment?: { startMs: number; endMs?: number }; sound?: object };
+type Command = { requestId: string; type: string; mode?: string; from?: string; fromTargetId?: string; playlist?: { name?: string; trackIds: string[]; index: number }; mediaPath?: string; trackId?: string; positionMs?: number; autoplay?: boolean; next?: string[]; segment?: { startMs: number; endMs?: number }; sound?: object };
 
 after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -452,6 +452,27 @@ test("a sound for a target that plays nothing isn't sent", async () => {
   await registerSound(service);
   await service.session(TARGET, "anna").setSound(soft);
   assert.deepEqual(commands, []);
+  service.stop();
+});
+
+test("a target that can share its device is switched, also while it plays nothing", async () => {
+  const { service, commands, events } = setup();
+  const as = (output?: { mode: "exclusive" | "shared"; canSwitch?: boolean; problem?: string }) =>
+    service.registerClient("anna", CLIENT, { name: "DAC", kind: "computer", ...(output && { output }) });
+  await as();
+  assert.ok(!("output" in service.list("anna")[0]!));
+  await assert.rejects(service.setOutput(TARGET, "anna", "shared"), code("UNSUPPORTED_OPERATION"));
+  await as({ mode: "shared" });
+  await assert.rejects(service.setOutput(TARGET, "anna", "exclusive"), code("UNSUPPORTED_OPERATION"));
+  await as({ mode: "exclusive", canSwitch: true });
+  await assert.rejects(service.setOutput(TARGET, "bert", "shared"), code("TARGET_NOT_FOUND"));
+  await service.setOutput(TARGET, "anna", "shared", "Phone");
+  assert.deepEqual(commands.map(({ type, mode, from }) => [type, mode, from]), [["output", "shared", "Phone"]]);
+
+  const problem = "The audio device is in use by another program.";
+  await as({ mode: "exclusive", canSwitch: true, problem });
+  assert.equal(events.at(-1)?.event, "playback.target-updated");
+  assert.deepEqual(events.at(-1)?.data.target.output, { mode: "exclusive", canSwitch: true, problem });
   service.stop();
 });
 

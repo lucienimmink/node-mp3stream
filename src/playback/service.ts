@@ -7,7 +7,7 @@ import { findCachedArtwork } from "../library/artwork.ts";
 import { createMediaResource, mimeTypeOf, publicBaseUrl, rendererBaseUrl, revokeMediaToken } from "../library/media.ts";
 import { hasClientStream, publishSse, sendToClient } from "../platform/events.ts";
 import { CastRenderer } from "./cast.ts";
-import { ClientRenderer, type ClientReport, type RemoteCommand } from "./client.ts";
+import { ClientRenderer, type OutputMode, type ClientReport, type RemoteCommand } from "./client.ts";
 import { DlnaRenderer } from "./dlna.ts";
 import { PlaybackError } from "./errors.ts";
 import type { Renderer } from "./renderer.ts";
@@ -184,6 +184,7 @@ export class PlaybackService {
       kind: registration.kind,
       available: true,
       capabilities: { play: true, pause: true, stop: true, seek: true, volume: false, mute: false, ...(registration.append && { append: true }), ...(registration.sound && { sound: true }) },
+      ...(registration.output && { output: { ...registration.output } }),
       ...(registration.formats !== undefined && { formats: [...registration.formats] }),
     };
     if (existing?.client) {
@@ -282,6 +283,16 @@ export class PlaybackService {
       throw new PlaybackError("UNSUPPORTED_OPERATION", "This JSMusicDB window can't add to what it plays.");
     }
     await client.renderer.remote(command, from);
+  }
+
+  /** Has a target use its audio device alone, or share it: also when it plays nothing. */
+  async setOutput(targetId: string, account: string | undefined, mode: OutputMode, from?: string): Promise<void> {
+    const { client, target } = this.#find(targetId, account);
+    if (!client || !target.output?.canSwitch) {
+      throw new PlaybackError("UNSUPPORTED_OPERATION", "The target can't use its audio device in another way.");
+    }
+    client.renderer.controller = from;
+    await client.renderer.setOutput(mode);
   }
 
   /** A window's event stream opened: it stays. */
