@@ -2,7 +2,7 @@ import test from "node:test";
 import { after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -154,10 +154,24 @@ test("artwork upload makes an MBID-addressable cache entry", async () => {
       headers: { Host: "localhost" },
     });
     assert.equal(lookupResponse.status, 200);
-    assert.equal(
-      (await lookupResponse.json()).url,
-      `//localhost/data/cache/${mbid}.png`
-    );
+    const lookUp = async () => {
+      const response = await app.request(`/image?mbid=${mbid}`, { headers: { Host: "localhost" } });
+      return ((await response.json()) as { url: string }).url;
+    };
+    const { url } = (await lookupResponse.json()) as { url: string };
+    assert.match(url, new RegExp(`^//localhost/data/cache/v\\d+/${mbid}\\.png$`));
+    assert.equal(await lookUp(), url, "the address stays while the file does");
+
+    for (const address of [url.replace("//localhost", ""), `/data/cache/${mbid}.png`]) {
+      const image = await app.request(address);
+      assert.equal(image.status, 200, address);
+      assert.equal(image.headers.get("Content-Type"), "image/png");
+      assert.equal(image.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+    }
+
+    // replaced under the same name: another address
+    utimesSync(cachePath, new Date(), new Date(Date.now() + 5000));
+    assert.notEqual(await lookUp(), url);
   } finally {
     rmSync(cachePath, { force: true });
   }
@@ -487,6 +501,9 @@ test("files in public/data/secure can never be fetched over HTTP", async () => {
   writeFileSync(path.join(secureDirectory, secretName), "top secret");
   writeFileSync(path.join(dataDirectory, publicName), "public");
   symlinkSync(secureDirectory, path.join(dataDirectory, linkName), "dir");
+  const cacheLink = path.join(dataDirectory, "cache", `${linkName}.txt`);
+  mkdirSync(path.dirname(cacheLink), { recursive: true });
+  symlinkSync(path.join(secureDirectory, secretName), cacheLink);
 
   try {
     const control = await app.request(`/data/${publicName}`);
@@ -504,6 +521,9 @@ test("files in public/data/secure can never be fetched over HTTP", async () => {
       `/data/%2573ecure/${secretName}`,
       `/data/cache/../secure/${secretName}`,
       `/data/cache/%2e%2e/secure/${secretName}`,
+      `/data/cache/v1/../../secure/${secretName}`,
+      `/data/cache/v1/%2e%2e%2fsecure%2f${secretName}`,
+      `/data/cache/v1/${linkName}.txt`,
       `/data/secure\\${secretName}`,
       `/data//secure/${secretName}`,
       `/data/./secure/${secretName}`,
@@ -520,6 +540,7 @@ test("files in public/data/secure can never be fetched over HTTP", async () => {
     rmSync(path.join(secureDirectory, secretName), { force: true });
     rmSync(path.join(dataDirectory, publicName), { force: true });
     rmSync(path.join(dataDirectory, linkName), { force: true });
+    rmSync(cacheLink, { force: true });
   }
 });
 

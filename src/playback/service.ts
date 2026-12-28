@@ -3,7 +3,7 @@
 // Each has its session. A device is the house's; a window is its account's.
 import type { components } from "../generated/openapi/schema.d.ts";
 import createLogger from "../platform/logger.ts";
-import { findCachedArtwork } from "../library/artwork.ts";
+import { artworkFolder, findCachedArtwork } from "../library/artwork.ts";
 import { createMediaResource, mimeTypeOf, publicBaseUrl, rendererBaseUrl, revokeMediaToken } from "../library/media.ts";
 import { hasClientStream, publishSse, sendToClient } from "../platform/events.ts";
 import { CastRenderer } from "./cast.ts";
@@ -480,7 +480,10 @@ export async function albumArtUrl(
   for (const id of [metadata.albumMbid, metadata.albumKey]) {
     if (!id) continue;
     const name = await findCachedArtwork(id, undefined, cacheDirectory);
-    if (name) return `${base}/data/cache/${encodeURIComponent(name)}`;
+    if (name) {
+      const folder = await artworkFolder(name, cacheDirectory);
+      return `${base}${folder}/${encodeURIComponent(name)}`;
+    }
   }
   return undefined;
 }

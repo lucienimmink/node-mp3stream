@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { bearerAuth } from "../middleware/bearerAuth.ts";
-import { ArtworkUploadError, cacheArtwork, findCachedArtwork } from "../library/artwork.ts";
+import { ArtworkUploadError, artworkFolder, cacheArtwork, findCachedArtwork } from "../library/artwork.ts";
 import createLogger from "../platform/logger.ts";
 import { fetchPublicResource, ProxyError } from "../library/proxy.ts";
 
@@ -17,7 +17,8 @@ artworkRoutes.get("/image", async (c) => {
 
   const matched = await findCachedArtwork(mbid, imageUrl);
   if (matched) {
-    return c.json({ url: `//${c.req.header("host")}/data/cache/${matched}` });
+    const folder = await artworkFolder(matched);
+    return c.json({ url: `//${c.req.header("host")}${folder}/${matched}` });
   }
   return c.body(null, 404, {
     "Cache-Control": "no-store",

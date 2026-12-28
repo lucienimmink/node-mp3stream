@@ -117,3 +117,25 @@ export async function findCachedArtwork(
     throw error;
   }
 }
+
+/**
+ * The folder in the address of cached art, with when the file last changed.
+ * Browsers and image services keep art for a year, so art that is replaced
+ * under the same name needs another address.
+ */
+export async function artworkFolder(
+  name: string,
+  cacheDirectory = path.resolve("./public/data/cache")
+): Promise<string> {
+  try {
+    const { mtimeMs } = await fs.stat(path.join(cacheDirectory, name));
+    return `/data/cache/v${Math.trunc(mtimeMs)}`;
+  } catch {
+    // just removed: the address without a version answers 404 too
+    return "/data/cache";
+  }
+}
+
+/** The path of the file itself, for a path with a version from artworkFolder. */
+export const withoutArtworkVersion = (requestPath: string): string =>
+  requestPath.replace(/^\/data\/cache\/v\d+\/(?=[^/]+$)/, "/data/cache/");

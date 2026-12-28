@@ -1,6 +1,7 @@
 import path from "node:path";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context, Next } from "hono";
+import { withoutArtworkVersion } from "../library/artwork.ts";
 import createLogger from "../platform/logger.ts";
 import { forLog, isInside, realpathOrNull, resolveRequestPath } from "../platform/requestPath.ts";
 
@@ -78,7 +79,12 @@ export async function isSecurePath(requestPath: string): Promise<boolean> {
 }
 
 export async function denySecureFiles(c: Context, next: Next) {
-  if (await isSecurePath(c.req.path)) {
+  const requestPath = c.req.path;
+  const filePath = withoutArtworkVersion(requestPath);
+  if (
+    (await isSecurePath(requestPath)) ||
+    (filePath !== requestPath && (await isSecurePath(filePath)))
+  ) {
     logger.warn(
       `Blocked HTTP access to secure files: method=${c.req.method} path=${forLog(c.req.path)} ` +
       `ip=${forLog(clientAddress(c))} forwardedFor=${forLog(c.req.header("x-forwarded-for"))} ` +

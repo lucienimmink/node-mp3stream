@@ -1,6 +1,7 @@
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import pkg from "../package.json" with { type: "json" };
+import { withoutArtworkVersion } from "./library/artwork.ts";
 import { cacheStaticFiles, revalidate } from "./middleware/cacheHeaders.ts";
 import { collection } from "./middleware/collection.ts";
 import { cors } from "./middleware/cors.ts";
@@ -40,5 +41,5 @@ app.get("/version", (c) => c.json({ version: pkg.version }));
 
 app.use("*", cacheStaticFiles);
 app.use("/data/node-music.v2.json", collection("./public/data/node-music.v2.json"));
-app.use("*", serveStatic({ root: "./public" }));
+app.use("*", serveStatic({ root: "./public", rewriteRequestPath: withoutArtworkVersion }));
 app.notFound((c) => c.text("Not Found", 404));
