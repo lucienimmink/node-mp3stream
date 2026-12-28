@@ -13,7 +13,7 @@ process.env.MUSICPATH = root;
 
 const { PlaybackService } = await import("../../src/playback/service.ts");
 const { PlaybackError } = await import("../../src/playback/errors.ts");
-type Command = { requestId: string; type: string; from?: string; fromTargetId?: string; playlist?: { name?: string; trackIds: string[]; index: number }; mediaPath?: string; trackId?: string; positionMs?: number; autoplay?: boolean; next?: string[]; segment?: { startMs: number; endMs?: number } };
+type Command = { requestId: string; type: string; from?: string; fromTargetId?: string; playlist?: { name?: string; trackIds: string[]; index: number }; mediaPath?: string; trackId?: string; positionMs?: number; autoplay?: boolean; next?: string[]; segment?: { startMs: number; endMs?: number }; sound?: object };
 
 after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -403,6 +403,55 @@ test("a window that has none of the added tracks says so", async () => {
   await service.registerClient("anna", CLIENT, { name: "Desktop", kind: "computer", append: true });
   service.publishNowPlaying("anna", CLIENT, { ...playing, queue });
   await assert.rejects(service.remote(TARGET, "anna", { type: "append", trackIds: ["t8"] }), code("MEDIA_NOT_FOUND"));
+  service.stop();
+});
+
+const loud = { replayGain: false };
+const soft = { replayGain: true, balance: -0.25, equalizer: { preamp: -6.4, bands: [{ type: "low-shelf" as const, frequency: 105, q: 0.7, gain: 5.5 }] } };
+const registerSound = (service: InstanceType<typeof PlaybackService>, sound = true) =>
+  service.registerClient("anna", CLIENT, { name: "Desk", kind: "computer", formats: ["audio/flac"], sound });
+
+test("a target gets its sound with the load, when it changes, and with the next track the server starts", async () => {
+  const { service, commands, window } = setup();
+  await registerSound(service);
+  assert.equal(service.list("anna")[0]!.capabilities.sound, true);
+  const session = service.session(TARGET, "anna", "Android phone");
+  await session.load({ ...track("01 The Leper Affinity.flac", "t1"), next: [track("02 Bleak.flac", "t2")], sound: loud });
+  await session.setSound(soft);
+  assert.deepEqual(commands.map(({ type, sound }) => [type, sound]), [["load", loud], ["sound", soft]]);
+  assert.equal(commands[1]?.from, "Android phone");
+
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  window.transport = "stopped";
+  service.reportClient("anna", CLIENT, { state: { transport: "playing", positionMs: 59_000, durationMs: 60_000 } });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  service.reportClient("anna", CLIENT, { state: { transport: "stopped", positionMs: 59_900, durationMs: 60_000 } });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual([commands[2]?.type, commands[2]?.trackId, commands[2]?.sound], ["load", "t2", soft]);
+
+  // another app that sends none: what the last one had is gone
+  await session.load(track("01 The Leper Affinity.flac", "t1"));
+  assert.ok(!("sound" in commands.at(-1)!));
+  service.stop();
+});
+
+test("a window that keeps its own sound never gets one", async () => {
+  const { service, commands } = setup();
+  await registerSound(service);
+  await registerSound(service, false); // such as a player that now has its device to itself
+  assert.ok(!("sound" in service.list("anna")[0]!.capabilities));
+  const session = service.session(TARGET, "anna");
+  await session.load({ ...track("01 The Leper Affinity.flac", "t1"), sound: soft });
+  await assert.rejects(session.setSound(loud), code("UNSUPPORTED_OPERATION"));
+  assert.deepEqual(commands.map((command) => [command.type, "sound" in command]), [["load", false]]);
+  service.stop();
+});
+
+test("a sound for a target that plays nothing isn't sent", async () => {
+  const { service, commands } = setup();
+  await registerSound(service);
+  await service.session(TARGET, "anna").setSound(soft);
+  assert.deepEqual(commands, []);
   service.stop();
 });
 

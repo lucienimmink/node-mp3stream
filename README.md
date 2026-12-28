@@ -277,6 +277,12 @@ The app that plays gets the whole playlist and moves on to the next track by
 itself, without a gap; the server follows it. The app that controls it
 can't be picked there in turn.
 
+A player that says it can, such as the DAC player on a shared device, also gets
+how the music should sound: the ReplayGain, balance and equalizer of the app
+that controls it. The server keeps the last of it while the music plays, in
+memory only, and sends it with every track it starts there. Every other device
+plays as it did.
+
 ### Following another JSMusicDB app
 
 An app can also follow what another one plays of its own: it shows the track,

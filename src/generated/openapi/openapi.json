@@ -7,7 +7,7 @@
       "name": "MIT",
       "identifier": "MIT"
     },
-    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nA token for a renderer (`purpose: renderer`) lives until its device\nloads other media, or 15 minutes after its last request, whichever\ncomes first: a device fetches byte ranges for as long as the track\nplays. A token for a browser lives 15 minutes from its creation.\n\nA renderer URL uses the server's address on the local network\n(`RENDERER_BASE_URL`, or the server's first private IPv4 address and\nport), never the `Host` of the request that asked for it: a client may\nreach the server through a proxy or `localhost`, which a device can't.\n\nRemote playback\n===============\n\nRemote playback supports Google Cast devices (Chromecast, Android TV\nand Google TV, with Google's Default Media Receiver) and DLNA/UPnP AV\nMediaRenderers. Both fetch the music over plain HTTP from the renderer\nURL; the server's port must be reachable from them.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n- the upcoming tracks: a client hands over up to 3 tracks after the\n  current one, and the server plays them in turn when the current one\n  ends, also while no client is connected\n- a play log per target: what the device played, kept for 24 hours, so\n  a client that was away can scrobble those plays\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play beyond the upcoming tracks it handed over\n- scrobbling\n\nA target is a device in the house, not an account's: `playback.*`\nevents go to every signed-in client, and every signed-in account may\nload, control and take over any target.\n\nAnother JSMusicDB window is a target too (type `jsmusicdb`, since\n8.2.0), so a phone can play music on the desktop app. Unlike a\ndevice, such a target belongs to the account signed in there: only\nthat account sees it, controls it and gets its events. A window opens\nits event stream with a client id (`GET /stream?clientId=…`) and, when\nit allows being controlled, registers with\n`PUT /api/playback/clients/{clientId}`. The server sends it commands\nas `playback.command` events on that stream only, and the window\nanswers and reports its state with\n`POST /api/playback/clients/{clientId}/reports`. The session, the\nupcoming tracks, the play log and the events work as for a device. The\nwindow plays the track from its own copy of the collection, with a\nmedia URL it builds from its own server address and the `mediaPath` in\nthe command. A report with the error `TAKEN_OVER` ends the session:\nthe window plays on as its own.\n\nA client may send `X-Client-Name` with its calls to a target, so a\ncontrolled window can say who controls it, and `X-Client-Id` (since\n8.3.0), so the window can tell which target that is and not play back\non it. A JSMusicDB controller may hand over its whole playlist with\n`playlist` (8.3.0); the window keeps it, and moves on to the next track\nby itself, without a gap: its report with that track's `trackId` tells\nthe server, which follows without loading it again. A registered window\nrenews its registration at least every 30 seconds; the server removes\none it hasn't heard from in 90 seconds (8.3.0).\n\nA JSMusicDB window can also follow what another one plays of its own\n(8.7.0), without taking it over. A registered window says what it plays\nwith `PUT /api/playback/clients/{clientId}/now-playing`, and the\naccount's windows get it as `playback.now-playing`. They send commands\nwith `POST /api/playback/targets/{targetId}/remote`, which the window\ngets as `playback.remote` and carries out as if its own buttons were\npressed. The music stays the window's own: there is no session, no\nupcoming tracks on the server and no play log, and the window that\nplays scrobbles. Any number of windows can follow the same one. The\nserver keeps only the latest of what a window plays, in memory, until\nthe window is no longer a target.\n\nSuch a command can also add tracks to the end of what the window plays,\n`append` (8.8.0), while the music plays on. Only a window that said so\nwith `append` in its registration takes it: its target has\n`capabilities.append`.\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nUploads\n=======\n\nAccounts that may upload add files to the collection: `GET\n/api/uploads` says whether this account may (`canUpload`), and a\nserver without upload support answers `404` there. An upload is\ncreated with the list of its files, sends each file's bytes as a raw\nbody that can resume, and is then committed: the server writes the\ntags into its own copies, names them with the naming scheme, moves\nthem into the music folder and scans only the folders it changed. A\n`dryRun` commit shows the\nresult first and changes nothing.\n\nThe server never overwrites a file and never changes a file outside\nthe music folder. It finds files it took in before by the SHA-256 of\nthe original file, so the same file is not uploaded twice.\n\nLibrary collection\n==================\n\nThe collection is `/data/node-music.v2.json`, in format 2 as the\n[scanner.py README](https://github.com/lucienimmink/scanner.py#output-format)\ndescribes it. A cue track has `start` and `end`, in seconds, and shares\nits `file` with other tracks. `/data/node-music.json` (format 1) is no\nlonger served.\n\n`/data/node-music.v2.json` and `/data/progress.txt` are sent with\n`Cache-Control: public, max-age=0`, so clients see a new scan at once.\n\nA scan ends with a lookup of missing MusicBrainz IDs, which rewrites the\ncollection. `POST /lookup` starts a lookup on its own.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `HEAD`, `POST`, `PUT`,\n`DELETE` and `OPTIONS`, and the request header `Content-Range`. The\nresponse header `Upload-Offset` is exposed. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
+    "description": "API for JSMusicDB music library access, media streaming, artwork,\nServer-Sent Events and remote playback.\n\nAuthentication\n==============\n\nAll authenticated API operations use an RFC 6750 Bearer token:\n\n    Authorization: Bearer <jwt>\n\nSECURITY REQUIREMENT:\n\nAn access JWT or refresh token MUST NEVER be included in:\n\n- a query parameter\n- a path parameter\n- a media URL\n- an SSE URL\n- UPnP/DLNA metadata\n- a renderer URL\n\nURLs may be written to access logs, reverse-proxy logs, browser history,\nmonitoring systems and diagnostics. Keeping tokens out of URLs avoids\naccidental credential disclosure through those systems.\n\n`/authenticate` returns an access JWT in `jwt` and a refresh token in\n`refreshToken`. Clients use the access JWT as a Bearer token and submit\nthe refresh token in the JSON body of `/refresh-token` to obtain a new\ntoken pair. The returned refresh token replaces the previous one.\n\nMedia delivery\n==============\n\nClients that cannot provide an Authorization header for media requests,\nincluding HTML audio elements and DLNA renderers, use temporary media\ncapabilities.\n\nAn authenticated client first creates a media resource through:\n\n    POST /api/media\n\nThe returned opaque media URL can then be consumed without a JWT.\n\nA media token:\n\n- is cryptographically random\n- is scoped to one media resource\n- has a limited lifetime\n- does not reveal the library path\n- does not contain a JWT\n\nA token for a renderer (`purpose: renderer`) lives until its device\nloads other media, or 15 minutes after its last request, whichever\ncomes first: a device fetches byte ranges for as long as the track\nplays. A token for a browser lives 15 minutes from its creation.\n\nA renderer URL uses the server's address on the local network\n(`RENDERER_BASE_URL`, or the server's first private IPv4 address and\nport), never the `Host` of the request that asked for it: a client may\nreach the server through a proxy or `localhost`, which a device can't.\n\nRemote playback\n===============\n\nRemote playback supports Google Cast devices (Chromecast, Android TV\nand Google TV, with Google's Default Media Receiver) and DLNA/UPnP AV\nMediaRenderers. Both fetch the music over plain HTTP from the renderer\nURL; the server's port must be reachable from them.\n\nnode-mp3stream provides:\n\n- renderer discovery\n- renderer control\n- renderer state\n- media delivery\n- the upcoming tracks: a client hands over up to 3 tracks after the\n  current one, and the server plays them in turn when the current one\n  ends, also while no client is connected\n- a play log per target: what the device played, kept for 24 hours, so\n  a client that was away can scrobble those plays\n\nJSMusicDB remains responsible for:\n\n- playlists\n- queue order\n- current playlist index\n- shuffle\n- previous/next selection\n- continuous play beyond the upcoming tracks it handed over\n- scrobbling\n\nA target is a device in the house, not an account's: `playback.*`\nevents go to every signed-in client, and every signed-in account may\nload, control and take over any target.\n\nAnother JSMusicDB window is a target too (type `jsmusicdb`, since\n8.2.0), so a phone can play music on the desktop app. Unlike a\ndevice, such a target belongs to the account signed in there: only\nthat account sees it, controls it and gets its events. A window opens\nits event stream with a client id (`GET /stream?clientId=…`) and, when\nit allows being controlled, registers with\n`PUT /api/playback/clients/{clientId}`. The server sends it commands\nas `playback.command` events on that stream only, and the window\nanswers and reports its state with\n`POST /api/playback/clients/{clientId}/reports`. The session, the\nupcoming tracks, the play log and the events work as for a device. The\nwindow plays the track from its own copy of the collection, with a\nmedia URL it builds from its own server address and the `mediaPath` in\nthe command. A report with the error `TAKEN_OVER` ends the session:\nthe window plays on as its own.\n\nA client may send `X-Client-Name` with its calls to a target, so a\ncontrolled window can say who controls it, and `X-Client-Id` (since\n8.3.0), so the window can tell which target that is and not play back\non it. A JSMusicDB controller may hand over its whole playlist with\n`playlist` (8.3.0); the window keeps it, and moves on to the next track\nby itself, without a gap: its report with that track's `trackId` tells\nthe server, which follows without loading it again. A registered window\nrenews its registration at least every 30 seconds; the server removes\none it hasn't heard from in 90 seconds (8.3.0).\n\nA JSMusicDB window can also follow what another one plays of its own\n(8.7.0), without taking it over. A registered window says what it plays\nwith `PUT /api/playback/clients/{clientId}/now-playing`, and the\naccount's windows get it as `playback.now-playing`. They send commands\nwith `POST /api/playback/targets/{targetId}/remote`, which the window\ngets as `playback.remote` and carries out as if its own buttons were\npressed. The music stays the window's own: there is no session, no\nupcoming tracks on the server and no play log, and the window that\nplays scrobbles. Any number of windows can follow the same one. The\nserver keeps only the latest of what a window plays, in memory, until\nthe window is no longer a target.\n\nSuch a command can also add tracks to the end of what the window plays,\n`append` (8.8.0), while the music plays on. Only a window that said so\nwith `append` in its registration takes it: its target has\n`capabilities.append`.\n\nA client that plays on a target can say how it should sound, with\n`sound` (8.9.0): ReplayGain, the balance and the equalizer. It goes\nwith `PUT /api/playback/targets/{targetId}/media`, and changes with\n`PUT /api/playback/targets/{targetId}/sound` while the music plays.\nOnly a client that said so with `sound` in its registration takes it,\nsuch as the DAC player on a shared device: its target has\n`capabilities.sound`. The server keeps the last one, and sends it with\nevery track it loads there itself.\n\nPlugins\n=======\n\nA plugin is a zip with a `plugin.json` manifest (`PluginManifest`).\nnode-mp3stream stores and serves plugins. It never runs their code:\nJSMusicDB does.\n\nThe list of plugins, `GET /api/plugins`, needs a Bearer token. Plugin\nfiles, `GET /plugins/{pluginId}/{version}/{file}`, do not: they are code\nand assets, never personal data, and browsers load them with `import()`,\nwhich cannot send an `Authorization` header. This keeps the rule that\ntokens never go in a URL.\n\nPlugin file URLs contain the plugin's version, so a file at a given URL\nnever changes and may be cached for good.\n\nOnly accounts that may manage plugins can install, enable, disable or\nremove them. This spec does not say how a server decides that; it only\nanswers `403` to other accounts and tells the client through\n`canManage` in `PluginList`.\n\nA client that talks to a server without plugin support gets a `404`\nfrom `GET /api/plugins` and treats that as \"no plugins\". It does not\nneed to read `/version` first.\n\nSecurity notes:\n\n- Plugin files are public. Anyone who can reach the server can fetch\n  the files of an enabled plugin, so plugins must not contain secrets.\n- A disabled plugin's files are not served. The `404` for a disabled\n  plugin is the same as for one that does not exist, so it does not\n  tell anyone which plugins a server has.\n- For the same reason, `GET /api/plugins` lists disabled plugins only\n  to accounts that may manage plugins.\n- Plugin files are served with `X-Content-Type-Options: nosniff` and a\n  `Content-Type` taken from a fixed list of extensions.\n- A newly installed plugin starts disabled, so nobody runs code the\n  plugin manager has not looked at.\n\nUploads\n=======\n\nAccounts that may upload add files to the collection: `GET\n/api/uploads` says whether this account may (`canUpload`), and a\nserver without upload support answers `404` there. An upload is\ncreated with the list of its files, sends each file's bytes as a raw\nbody that can resume, and is then committed: the server writes the\ntags into its own copies, names them with the naming scheme, moves\nthem into the music folder and scans only the folders it changed. A\n`dryRun` commit shows the\nresult first and changes nothing.\n\nThe server never overwrites a file and never changes a file outside\nthe music folder. It finds files it took in before by the SHA-256 of\nthe original file, so the same file is not uploaded twice.\n\nLibrary collection\n==================\n\nThe collection is `/data/node-music.v2.json`, in format 2 as the\n[scanner.py README](https://github.com/lucienimmink/scanner.py#output-format)\ndescribes it. A cue track has `start` and `end`, in seconds, and shares\nits `file` with other tracks. `/data/node-music.json` (format 1) is no\nlonger served.\n\n`/data/node-music.v2.json` and `/data/progress.txt` are sent with\n`Cache-Control: public, max-age=0`, so clients see a new scan at once.\n\nA scan ends with a lookup of missing MusicBrainz IDs, which rewrites the\ncollection. `POST /lookup` starts a lookup on its own.\n\nCORS\n====\n\nCross-origin requests may use the methods `GET`, `HEAD`, `POST`, `PUT`,\n`DELETE` and `OPTIONS`, and the request header `Content-Range`. The\nresponse header `Upload-Offset` is exposed. Plugin files are additionally served with\n`Access-Control-Allow-Origin: *`.\n"
   },
   "servers": [
     {
@@ -1027,7 +1027,7 @@
         ],
         "operationId": "registerPlaybackClient",
         "summary": "Let this JSMusicDB window be played on",
-        "description": "Makes the window a target, `jsmusicdb:<clientId>`, for its own\naccount, since 8.2.0. JSMusicDB calls it from the installed app\nonly, when _Play here from other devices_ is on, and again when the\nname changes. The account's windows get `playback.target-added` or\n`playback.target-updated`.\n\nThe client id must have an open event stream of the same account\n(`GET /stream?clientId=…`); otherwise `409`. The target goes 30\nseconds after the window's last stream closed, so a reload or a\nshort network gap doesn't drop it.\n\nSince 8.3.0 the window renews its registration at least every 30\nseconds, as a heartbeat: the server removes a window it hasn't heard\nfrom (a registration or a report) in 90 seconds, also one whose\nstream looks open but went away without closing.\n\n`append` is new in 8.8.0: an older server answers `400` to a\nregistration that has it, and the window registers without it.\n",
+        "description": "Makes the window a target, `jsmusicdb:<clientId>`, for its own\naccount, since 8.2.0. JSMusicDB calls it from the installed app\nonly, when _Play here from other devices_ is on, and again when the\nname changes. The account's windows get `playback.target-added` or\n`playback.target-updated`.\n\nThe client id must have an open event stream of the same account\n(`GET /stream?clientId=…`); otherwise `409`. The target goes 30\nseconds after the window's last stream closed, so a reload or a\nshort network gap doesn't drop it.\n\nSince 8.3.0 the window renews its registration at least every 30\nseconds, as a heartbeat: the server removes a window it hasn't heard\nfrom (a registration or a report) in 90 seconds, also one whose\nstream looks open but went away without closing.\n\n`append` is new in 8.8.0, and `sound` in 8.9.0: an older server\nanswers `400` to a registration that has one it doesn't know, and\nthe window registers without it.\n",
         "security": [
           {
             "BearerJwt": []
@@ -1214,7 +1214,7 @@
         ],
         "operationId": "loadPlaybackMedia",
         "summary": "Load media on a playback target",
-        "description": "Loads a JSMusicDB library track on the selected remote playback\ntarget.\n\nnode-mp3stream creates an opaque temporary media capability for the\nrenderer and supplies that URL to the renderer.\n\nThe client's JWT is never exposed to the renderer.\n\nIf `autoplay` is true, playback is started after the resource is\nloaded.\n\nIf `positionMs` is supplied, node-mp3stream attempts to seek after\nloading. With a `segment` in the source, `positionMs` counts from\nthe segment's start.\n\nA source with a `segment` is a cue sheet track: node-mp3stream\nseeks to its start, and at its end stops the device and sends\n`playback.ended`, within about a second.\n\n`next` holds up to 3 tracks to play after this one. When a track\nends, node-mp3stream sends `playback.ended` for it, loads the next\none itself and sends `playback.state` with that one's `trackId`.\n`PUT /api/playback/targets/{targetId}/next` replaces them.\n\nA track in a format the target does not play (its `formats`) is\nrefused with `415 UNSUPPORTED_MEDIA` before it is sent.\n",
+        "description": "Loads a JSMusicDB library track on the selected remote playback\ntarget.\n\nnode-mp3stream creates an opaque temporary media capability for the\nrenderer and supplies that URL to the renderer.\n\nThe client's JWT is never exposed to the renderer.\n\nIf `autoplay` is true, playback is started after the resource is\nloaded.\n\nIf `positionMs` is supplied, node-mp3stream attempts to seek after\nloading. With a `segment` in the source, `positionMs` counts from\nthe segment's start.\n\nA source with a `segment` is a cue sheet track: node-mp3stream\nseeks to its start, and at its end stops the device and sends\n`playback.ended`, within about a second.\n\n`next` holds up to 3 tracks to play after this one. When a track\nends, node-mp3stream sends `playback.ended` for it, loads the next\none itself and sends `playback.state` with that one's `trackId`.\n`PUT /api/playback/targets/{targetId}/next` replaces them.\n\n`sound` (8.9.0) says how the music sounds there. A target without\n`capabilities.sound` plays without it; it is no error. An older\nserver answers `400` to it, so send it only to a target that has\nthe capability.\n\nA track in a format the target does not play (its `formats`) is\nrefused with `415 UNSUPPORTED_MEDIA` before it is sent.\n",
         "security": [
           {
             "BearerJwt": []
@@ -1652,6 +1652,68 @@
           },
           "500": {
             "$ref": "#/components/responses/ApiInternalError"
+          }
+        }
+      }
+    },
+    "/api/playback/targets/{targetId}/sound": {
+      "put": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "setPlaybackTargetSound",
+        "summary": "Change how a target sounds",
+        "description": "Replaces the whole `sound` that\n`PUT /api/playback/targets/{targetId}/media` set, while the music\nplays on (8.9.0). The server sends it to the target at once, and\nwith every track it loads there after this. The next load by a\nclient brings its own.\n\nWhen nothing is loaded on the target, nothing changes and nothing\nis kept.\n\n`422` for a target without `capabilities.sound`. `504` when it\ndidn't answer within 5 seconds.\n",
+        "security": [
+          {
+            "BearerJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TargetId"
+          },
+          {
+            "$ref": "#/components/parameters/ClientName"
+          },
+          {
+            "$ref": "#/components/parameters/ClientIdHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackSound"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Sound changed."
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiUnauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/PlaybackTargetNotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/PlaybackConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/PlaybackUnsupportedOperation"
+          },
+          "500": {
+            "$ref": "#/components/responses/ApiInternalError"
+          },
+          "504": {
+            "$ref": "#/components/responses/PlaybackTimeout"
           }
         }
       }
@@ -3228,6 +3290,10 @@
           "append": {
             "type": "boolean",
             "description": "The window takes `append` of `PlaybackRemoteCommand` (8.8.0).\nFalse when it is left out.\n"
+          },
+          "sound": {
+            "type": "boolean",
+            "description": "The window takes `sound` of `PlaybackCommandEventData`, with a\n`load` and as a command of its own (8.9.0). False when it is\nleft out.\n"
           }
         }
       },
@@ -3318,6 +3384,10 @@
           "append": {
             "type": "boolean",
             "description": "A window that follows this one can add tracks to what it plays,\nwith `append` of `PlaybackRemoteCommand` (8.8.0). Only for a\nJSMusicDB window that said so when it registered; left out for\nevery other target.\n"
+          },
+          "sound": {
+            "type": "boolean",
+            "description": "The target plays with the `sound` that a client sends (8.9.0).\nOnly for one that said so when it registered; left out for\nevery other target.\n"
           }
         }
       },
@@ -3519,6 +3589,100 @@
           },
           "playlist": {
             "$ref": "#/components/schemas/PlaybackHandoverPlaylist"
+          }
+        }
+      },
+      "PlaybackSound": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "How the music sounds on a target with `capabilities.sound` (8.9.0):\nthe settings of the app that controls it.\n",
+        "required": [
+          "replayGain"
+        ],
+        "properties": {
+          "replayGain": {
+            "type": "boolean",
+            "description": "Play at about the same loudness, with the ReplayGain of the\ncollection. The target chooses between album and track gain.\n"
+          },
+          "balance": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1,
+            "description": "From -1, only left, to 1, only right. In the centre when it is\nleft out.\n",
+            "example": -0.25
+          },
+          "equalizer": {
+            "$ref": "#/components/schemas/PlaybackEqualizer"
+          }
+        }
+      },
+      "PlaybackEqualizer": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A parametric equalizer. Left out when it is off.\n",
+        "required": [
+          "preamp",
+          "bands"
+        ],
+        "properties": {
+          "preamp": {
+            "type": "number",
+            "minimum": -30,
+            "maximum": 0,
+            "description": "In dB, before the bands. An automatic preamp goes as the number\nit comes to.\n",
+            "example": -6.4
+          },
+          "bands": {
+            "type": "array",
+            "maxItems": 31,
+            "description": "The bands that are on.\n",
+            "items": {
+              "$ref": "#/components/schemas/PlaybackEqualizerBand"
+            }
+          }
+        }
+      },
+      "PlaybackEqualizerBand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "frequency",
+          "q"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "peak",
+              "low-shelf",
+              "high-shelf",
+              "low-pass",
+              "high-pass",
+              "band-pass",
+              "notch",
+              "all-pass"
+            ]
+          },
+          "frequency": {
+            "type": "number",
+            "minimum": 10,
+            "maximum": 24000,
+            "description": "In Hz.\n",
+            "example": 105
+          },
+          "q": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 30,
+            "example": 0.7
+          },
+          "gain": {
+            "type": "number",
+            "minimum": -30,
+            "maximum": 30,
+            "description": "In dB; 0 when it is left out. Only a `peak`, a `low-shelf` and a\n`high-shelf` use it.\n",
+            "example": 5.5
           }
         }
       },
@@ -3925,6 +4089,9 @@
           },
           "playlist": {
             "$ref": "#/components/schemas/PlaybackHandoverPlaylist"
+          },
+          "sound": {
+            "$ref": "#/components/schemas/PlaybackSound"
           }
         },
         "examples": [
@@ -4228,14 +4395,15 @@
           },
           "type": {
             "type": "string",
-            "description": "`next` (8.3.0): the tracks after the current one changed, with\n`next` and, when the controller sent it, `playlist`.\n",
+            "description": "`next` (8.3.0): the tracks after the current one changed, with\n`next` and, when the controller sent it, `playlist`.\n\n`sound` (8.9.0): how the music sounds changed, with the whole\nnew `sound`. Only for a window that registered with `sound`.\n",
             "enum": [
               "load",
               "play",
               "pause",
               "stop",
               "seek",
-              "next"
+              "next",
+              "sound"
             ]
           },
           "from": {
@@ -4278,6 +4446,10 @@
           "autoplay": {
             "type": "boolean",
             "description": "For `load`: start playing once loaded.\n"
+          },
+          "sound": {
+            "$ref": "#/components/schemas/PlaybackSound",
+            "description": "For `load` and `sound` (8.9.0): it holds until the next one. A\n`load` without it, from a client that sends none, leaves the\nsound to the window.\n"
           }
         }
       },

@@ -208,6 +208,50 @@ test("a window is followed: what it plays, and its buttons", async () => {
   await phone.cancel();
 });
 
+test("the sound of a target goes to it through its event stream, within its limits", async () => {
+  const window = events(await request(anna, `/stream?clientId=${CLIENT}`));
+  const register = (extra: object) => request(anna, `/api/playback/clients/${CLIENT}`, {
+    method: "PUT", body: JSON.stringify({ ...JSON.parse(registration), ...extra }),
+  });
+  const put = (token: string, what: string, body: object) => request(token, `/api/playback/targets/${TARGET}/${what}`, { method: "PUT", body: JSON.stringify(body) });
+  const answer = (requestId: string) => request(anna, `/api/playback/clients/${CLIENT}/reports`, {
+    method: "POST", body: JSON.stringify({ requestId, state: { transport: "playing", trackId: "t1" } }),
+  });
+  const band = { type: "peak", frequency: 1000, q: 1, gain: -3 };
+  const sound = { replayGain: true, balance: 0.5, equalizer: { preamp: -3, bands: [band] } };
+
+  assert.equal((await register({})).status, 204);
+  assert.equal((await put(anna, "sound", sound)).status, 422);
+  assert.equal((await register({ sound: true })).status, 204);
+  assert.equal((await put(bert, "sound", sound)).status, 404);
+  for (const wrong of [
+    {},
+    { replayGain: true, balance: 1.5 },
+    { replayGain: true, equalizer: { preamp: 3, bands: [] } },
+    { replayGain: true, equalizer: { preamp: 0, bands: [{ ...band, gain: 60 }] } },
+    { replayGain: true, equalizer: { preamp: 0, bands: [{ ...band, type: "loud" }] } },
+    { replayGain: true, equalizer: { preamp: 0, bands: Array(32).fill(band) } },
+  ]) assert.equal((await put(anna, "sound", wrong)).status, 400, JSON.stringify(wrong));
+
+  const loading = put(anna, "media", {
+    source: { type: "library", path: "Opeth/01 The Leper Affinity.flac" },
+    metadata: { id: "t1", title: "The Leper Affinity", durationMs: 60_000 },
+    sound: { replayGain: false },
+  });
+  const load = await window.next("playback.command");
+  assert.deepEqual([load.data.type, load.data.sound], ["load", { replayGain: false }]);
+  await answer(load.data.requestId);
+  assert.equal((await loading).status, 200);
+
+  const changing = put(anna, "sound", sound);
+  const change = await window.next("playback.command");
+  assert.deepEqual([change.data.type, change.data.sound], ["sound", sound]);
+  await answer(change.data.requestId);
+  assert.equal((await changing).status, 204);
+  await request(anna, `/api/playback/clients/${CLIENT}`, { method: "DELETE" });
+  await window.cancel();
+});
+
 test("X-Client-Name is allowed across origins", async () => {
   const response = await app.request("/api/playback/targets", { method: "OPTIONS", headers: { Origin: "https://example.org", "Access-Control-Request-Method": "GET" } });
   assert.match(response.headers.get("access-control-allow-headers") ?? "", /X-Client-Name/);

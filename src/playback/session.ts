@@ -2,7 +2,7 @@
 // device reports once a second, and the log of what it played.
 import type { components } from "../generated/openapi/schema.d.ts";
 import { PlaybackError } from "./errors.ts";
-import { playsType, type HandoverPlaylist, type NextTrack, type Renderer, type Transport } from "./renderer.ts";
+import { playsType, type HandoverPlaylist, type NextTrack, type Renderer, type Sound, type Transport } from "./renderer.ts";
 
 /** The upcoming track, as a device's screen shows it. */
 function nextTrack(item: QueueItem | undefined): NextTrack | undefined {
@@ -68,6 +68,8 @@ export class PlaybackSession {
   readonly #now: () => number;
   #current: Current | undefined;
   #next: QueueItem[] = [];
+  /** How the current track sounds, and the ones the server loads after it. */
+  #sound: Sound | undefined;
   #log: LogEntry[] = [];
   #state: PlaybackState;
   #timer: NodeJS.Timeout | undefined;
@@ -99,7 +101,7 @@ export class PlaybackSession {
   async load(request: LoadRequest): Promise<LoadResponse> {
     const next = request.next ?? [];
     this.#checkFormats([request, ...next]);
-    await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true, next, request.playlist);
+    await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true, next, request.sound, request.playlist);
     this.#next = [...next];
     return { targetId: this.#options.targetId, mediaId: this.#current?.mediaId ?? "", state: this.#state.transport };
   }
@@ -112,6 +114,17 @@ export class PlaybackSession {
     this.#renderer.setNext?.(nextTrack(next[0])).catch(() => {});
     // one that moves on by itself does so from the newest list; else the server loads it
     this.#renderer.setUpcoming?.(next.map((item) => item.metadata.id), playlist).catch(() => {});
+  }
+
+  /** Changes how the music sounds, now and for the tracks the server loads after it. */
+  async setSound(sound: Sound): Promise<void> {
+    const renderer = this.#renderer;
+    if (!renderer.capabilities.sound || !renderer.setSound) {
+      throw new PlaybackError("UNSUPPORTED_OPERATION", "The selected renderer keeps its own sound.");
+    }
+    if (!this.#current) return;
+    this.#sound = sound;
+    await renderer.setSound(sound);
   }
 
   async play(): Promise<void> {
@@ -208,7 +221,7 @@ export class PlaybackSession {
     return cached ?? metadata.artUrl;
   }
 
-  async #start(item: QueueItem, positionMs: number, autoplay: boolean, upcoming: QueueItem[], playlist?: HandoverPlaylist): Promise<void> {
+  async #start(item: QueueItem, positionMs: number, autoplay: boolean, upcoming: QueueItem[], sound: Sound | undefined, playlist?: HandoverPlaylist): Promise<void> {
     let media: { id: string; token: string };
     try {
       media = await this.#options.createMedia(item.source.path);
@@ -223,6 +236,7 @@ export class PlaybackSession {
     if (endMs !== undefined) current.endMs = endMs;
     if (durationMs !== undefined) current.durationMs = durationMs;
     this.#current = current;
+    this.#sound = sound;
     const renderer = this.#renderer;
     const artUrl = await this.#artFor(item.metadata, renderer);
     const rendererMedia = {
@@ -238,6 +252,8 @@ export class PlaybackSession {
       trackId: item.metadata.id,
       nextTrackIds: upcoming.map((next) => next.metadata.id),
       ...(playlist !== undefined && { playlist }),
+      // not the argument: it may have changed while the art was looked up
+      ...(this.#sound !== undefined && { sound: this.#sound }),
     };
     const offset = startMs + positionMs;
     if (renderer.start) {
@@ -428,7 +444,7 @@ export class PlaybackSession {
       return;
     }
     try {
-      await this.#start(next, 0, true, this.#next);
+      await this.#start(next, 0, true, this.#next, this.#sound);
     } catch (error) {
       const code = error instanceof PlaybackError ? error.code : "INTERNAL_ERROR";
       const message = error instanceof Error ? error.message : String(error);

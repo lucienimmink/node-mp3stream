@@ -4,6 +4,9 @@ import type { components } from "../generated/openapi/schema.d.ts";
 
 export type HandoverPlaylist = components["schemas"]["PlaybackHandoverPlaylist"];
 
+/** ReplayGain, balance and equalizer, as the app that controls the target has them. */
+export type Sound = components["schemas"]["PlaybackSound"];
+
 export type Transport = components["schemas"]["PlaybackTransportState"];
 export type Capabilities = components["schemas"]["PlaybackCapabilities"];
 
@@ -26,6 +29,8 @@ export interface RendererMedia {
   nextTrackIds?: string[];
   /** The controller's whole playlist, for a JSMusicDB window. */
   playlist?: HandoverPlaylist;
+  /** How it sounds, for a renderer with `capabilities.sound`. */
+  sound?: Sound;
 }
 
 /** The upcoming track, as a device with a screen shows it. */
@@ -77,6 +82,8 @@ export interface Renderer {
   setNext?(next: NextTrack | undefined): Promise<void>;
   /** The upcoming tracks changed: for a renderer that moves on by itself. */
   setUpcoming?(nextTrackIds: string[], playlist: HandoverPlaylist | undefined): Promise<void>;
+  /** How it sounds changed: for a renderer with `capabilities.sound`. */
+  setSound?(sound: Sound): Promise<void>;
   /** It moved on to this track by itself: positions count from its start now. */
   followed?(media: Pick<RendererMedia, "trackId" | "segment">): void;
 }

@@ -2,7 +2,7 @@
 // its event stream, and the window answers and reports its state over HTTP.
 import type { components } from "../generated/openapi/schema.d.ts";
 import { PlaybackError } from "./errors.ts";
-import type { Capabilities, HandoverPlaylist, Renderer, RendererMedia, RendererStatus, RendererVolume } from "./renderer.ts";
+import type { Capabilities, HandoverPlaylist, Renderer, RendererMedia, RendererStatus, RendererVolume, Sound } from "./renderer.ts";
 
 type Schemas = components["schemas"];
 export type ClientReport = Schemas["PlaybackClientReport"];
@@ -20,6 +20,7 @@ export interface ClientRendererOptions {
   send: (command: ClientCommand) => boolean;
   /** Sends it a command of a window that follows it; false as for send. */
   sendRemote?: (event: RemoteEvent) => boolean;
+  capabilities: Capabilities;
   formats?: string[] | undefined;
   answerMs?: number;
   now?: () => number;
@@ -32,7 +33,8 @@ interface Pending {
 }
 
 export class ClientRenderer implements Renderer {
-  readonly capabilities: Capabilities = { play: true, pause: true, stop: true, seek: true, volume: false, mute: false };
+  /** What the window said it takes: it may say otherwise when it registers again. */
+  capabilities: Capabilities;
   readonly #options: ClientRendererOptions;
   readonly #now: () => number;
   readonly #pending = new Map<string, Pending>();
@@ -51,6 +53,7 @@ export class ClientRenderer implements Renderer {
   constructor(options: ClientRendererOptions) {
     this.#options = options;
     this.#now = options.now ?? Date.now;
+    this.capabilities = options.capabilities;
     this.#formats = options.formats;
   }
 
@@ -78,6 +81,8 @@ export class ClientRenderer implements Renderer {
       }),
       ...(media.nextTrackIds !== undefined && media.nextTrackIds.length > 0 && { next: media.nextTrackIds.slice(0, 3) }),
       ...(media.playlist !== undefined && { playlist: media.playlist }),
+      // an older window wouldn't know it
+      ...(media.sound !== undefined && this.capabilities.sound && { sound: media.sound }),
       positionMs: Math.max(0, positionMs - this.#startMs),
       autoplay,
     });
@@ -106,6 +111,10 @@ export class ClientRenderer implements Renderer {
       next: nextTrackIds.slice(0, 3),
       ...(playlist !== undefined && { playlist }),
     });
+  }
+
+  setSound(sound: Sound): Promise<void> {
+    return this.#command({ type: "sound", sound });
   }
 
   /** Its report is of the new track already: only where that track starts in its file changed. */

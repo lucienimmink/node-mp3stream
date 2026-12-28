@@ -183,12 +183,13 @@ export class PlaybackService {
       name: registration.name,
       kind: registration.kind,
       available: true,
-      capabilities: { play: true, pause: true, stop: true, seek: true, volume: false, mute: false, ...(registration.append && { append: true }) },
+      capabilities: { play: true, pause: true, stop: true, seek: true, volume: false, mute: false, ...(registration.append && { append: true }), ...(registration.sound && { sound: true }) },
       ...(registration.formats !== undefined && { formats: [...registration.formats] }),
     };
     if (existing?.client) {
       existing.client.seenAt = this.#now();
       existing.client.renderer.setFormats(target.formats);
+      existing.client.renderer.capabilities = target.capabilities;
       const changed = JSON.stringify(existing.target) !== JSON.stringify(target);
       existing.target = target;
       if (changed) this.#publishFor(existing, "playback.target-updated", { target: structuredClone(target) });
@@ -198,6 +199,7 @@ export class PlaybackService {
     const renderer = new ClientRenderer({
       send: (command) => clients.send(clientId, account, "playback.command", command, id),
       sendRemote: (event) => clients.send(clientId, account, "playback.remote", event, id),
+      capabilities: target.capabilities,
       formats: target.formats,
       ...(this.#options.clientAnswerMs !== undefined && { answerMs: this.#options.clientAnswerMs }),
     });

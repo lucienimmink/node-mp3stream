@@ -6,7 +6,7 @@ import createLogger from "../platform/logger.ts";
 import type { ClientReport, RemoteCommand } from "../playback/client.ts";
 import { PlaybackError } from "../playback/errors.ts";
 import { markFailed } from "../playback/spans.ts";
-import type { HandoverPlaylist } from "../playback/renderer.ts";
+import type { HandoverPlaylist, Sound } from "../playback/renderer.ts";
 import { getPlaybackService, remotePlaybackEnabled, type ClientRegistration, type NowPlaying } from "../playback/service.ts";
 import type { LoadRequest, QueueItem } from "../playback/session.ts";
 import { forLog } from "../platform/requestPath.ts";
@@ -131,6 +131,11 @@ playbackRoutes.put("/api/playback/targets/:targetId/position", bearerAuth, valid
 playbackRoutes.put("/api/playback/targets/:targetId/volume", bearerAuth, validateJsonBody("setPlaybackTargetVolume"), playbackRoute(async (c, targetId) => {
   const change = await c.req.json<{ volume?: number; muted?: boolean }>();
   await control(c, targetId).setVolume(change);
+  return c.body(null, 204);
+}));
+
+playbackRoutes.put("/api/playback/targets/:targetId/sound", bearerAuth, validateJsonBody("setPlaybackTargetSound"), playbackRoute(async (c, targetId) => {
+  await control(c, targetId).setSound(await c.req.json<Sound>());
   return c.body(null, 204);
 }));
 
