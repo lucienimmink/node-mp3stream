@@ -504,3 +504,11 @@ In Docker: `docker exec -it <container> pnpm uploads clean`.
 Uploads take MP3, FLAC, M4A and Ogg Vorbis files, the types the scanner reads,
 with their cue sheets and cover art. A cue sheet's album is scanned as one
 track per cue track, each playing its part of the file.
+
+## Credits
+
+node-mp3stream is made by [Lucien Immink](https://github.com/lucienimmink), with the help of:
+
+- [@Gary0302](https://github.com/Gary0302): closing audio early, such as by skipping a track, is
+  no longer logged as a read error ([#397](https://github.com/lucienimmink/node-mp3stream/issues/397),
+  [#398](https://github.com/lucienimmink/node-mp3stream/pull/398)).
