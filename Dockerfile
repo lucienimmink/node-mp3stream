@@ -13,6 +13,10 @@ COPY . ./
 
 RUN pnpm install --frozen-lockfile
 
+# Any user may write the logs, so that the container can run without root:
+# docker run --user <uid>:<gid>
+RUN mkdir -p logs && chmod 1777 logs
+
 # the settings come from the container, never from the image:
 # docker run --env-file .env.docker
 

@@ -368,6 +368,24 @@ see [Remote playback](#remote-playback).
 Then add your first account inside the running container:
 `docker exec -it <container> pnpm users add <name>`
 
+### Without root
+
+The container runs as root unless you give it another user, which is safer. Take
+one that can read the music, and write the data folder (and the music folder, for
+uploads). `id <user>` shows its numbers, such as `1026` and `100` for the first
+user of a Synology NAS. In Docker Compose:
+
+```yaml
+user: "<uid>:<gid>"
+cap_drop: [ALL]
+security_opt: ["no-new-privileges:true"]
+```
+
+With `docker run` that is `--user <uid>:<gid> --cap-drop ALL --security-opt
+no-new-privileges`. The container has only the group you give here, not the
+user's other groups. A volume you mount at `/app/logs` must be writable for the
+user too, and so must a data folder that an earlier container filled as root.
+
 ### volumes
 
 Create named volume that you mount, for example:
