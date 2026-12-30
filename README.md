@@ -261,6 +261,9 @@ The network has to let the devices in:
   destination port TCP `16882`, source IP subnet `192.168.1.0` /
   `255.255.255.0`, action Allow. Move the rule above any rule that denies
   everything, because DSM checks rules from top to bottom.
+- **UGREEN:** if the firewall is on, add a rule under Control Panel → Security →
+  Firewall: custom TCP port `16882`, source IP `192.168.1.0/24`, allow. Here too
+  the first rule that matches counts.
 - **Docker:** finding devices uses multicast, which doesn't cross Docker's
   default bridge network. Use `network_mode: host` in Docker Compose, as in
   [compose.example.yaml](compose.example.yaml), or `docker run --network host`
@@ -398,6 +401,27 @@ no-new-privileges`. An image run without a user runs as root.
   `.env.docker`, make root its owner.
 - A user who may write only as a member of `administrators` can't do so in the
   container. Give the user itself the right, or make it the owner.
+
+### UGREEN
+
+For a NAS with UGOS Pro:
+
+- Install Docker from the App Center. It makes a shared folder named `docker`.
+  Make a folder in it, such as `/volume1/docker/jsmusicdb`, with `.env.docker`
+  and an empty `data` folder. Upper and lower case matter in these paths:
+  `/volume1/Music` is not `/volume1/music`.
+- In the Docker app, choose Project → Create. Pick that folder as the storage
+  path, paste your `compose.yaml` into the editor and press Deploy.
+- Turn on SSH under Control Panel → Terminal for as long as you need it. `id`
+  shows the numbers for `user`. An administrator's group is often `10`, not
+  `1000`.
+- To add your first account, run
+  `sudo docker exec -it node-mp3stream pnpm users add <name>` over SSH.
+- `chmod 600 .env.docker` and `chmod 700 data/secure` keep your tokens, keys and
+  accounts to the owner.
+- For HTTPS, run a reverse proxy such as Caddy or Nginx Proxy Manager in a
+  container. UGOS itself uses ports 80 and 443: turn off both redirects under
+  Control Panel → Device Connection → Portal settings first.
 
 ### docker run
 
