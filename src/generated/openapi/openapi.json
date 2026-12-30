@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "9.0.0",
+    "version": "9.1.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -3451,6 +3451,11 @@
               "durationMs": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "bufferedMs": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How far the player has loaded the track, from its start (9.1.0).\nLeft out when it does not say.\n"
               }
             }
           }
@@ -3605,6 +3610,12 @@
             "type": "integer",
             "minimum": 0,
             "example": 256000
+          },
+          "bufferedMs": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 256000,
+            "description": "How far the player has loaded the track, from its start (9.1.0).\nLeft out when it does not say.\n"
           },
           "volume": {
             "type": "number",
@@ -4426,6 +4437,11 @@
             "type": "integer",
             "minimum": 0
           },
+          "bufferedMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How far the player has loaded the track, from its start (9.1.0).\nLeft out when it does not say.\n"
+          },
           "reason": {
             "type": "string",
             "description": "Why the session ended, with `transport` `stopped`: `TAKEN_OVER`\nwhen the JSMusicDB window took the music over (8.2.0).\n",
@@ -4452,6 +4468,11 @@
           "durationMs": {
             "type": "integer",
             "minimum": 0
+          },
+          "bufferedMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How far the player has loaded the track, from its start (9.1.0).\nLeft out when it does not say.\n"
           }
         }
       },

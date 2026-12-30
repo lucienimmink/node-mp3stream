@@ -152,7 +152,7 @@ export class ClientRenderer implements Renderer {
 
   /** The last report, with the position moved on by the time since while it plays. */
   async status(): Promise<RendererStatus> {
-    const { transport, positionMs, durationMs } = this.#state;
+    const { transport, positionMs, durationMs, bufferedMs } = this.#state;
     const since = transport === "playing" ? this.#now() - this.#reportedAt : 0;
     const moved = positionMs === undefined ? undefined : Math.min(positionMs + since, durationMs ?? Infinity);
     return {
@@ -160,6 +160,7 @@ export class ClientRenderer implements Renderer {
       ...(this.#state.trackId !== undefined && { trackId: this.#state.trackId }),
       ...(moved !== undefined && { positionMs: this.#startMs + moved }),
       ...(durationMs !== undefined && { durationMs: this.#startMs + durationMs }),
+      ...(bufferedMs !== undefined && { bufferedMs: this.#startMs + bufferedMs }),
     };
   }
 

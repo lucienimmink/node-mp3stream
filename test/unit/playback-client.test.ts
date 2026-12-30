@@ -146,6 +146,34 @@ test("positions are in the track, also for a track of a cue sheet", async () => 
   service.stop();
 });
 
+test("tells how far a DAC player has loaded the track, also while it is paused", async () => {
+  const { service, events } = setup();
+  await register(service);
+  const session = service.session(TARGET, "anna");
+  await session.load({ ...track("01 The Leper Affinity.flac", "t1", { segment: { startMs: 100_000, endMs: 160_000 } }), next: [track("02 Bleak.flac", "t2")] });
+  const report = (state: object) => service.reportClient("anna", CLIENT, { state: { transport: "playing", trackId: "t1", positionMs: 1000, durationMs: 60_000, ...state } });
+  const until = async (event: string, bufferedMs: number) => {
+    for (let i = 0; i < 100; i++) {
+      if (events.some((each) => each.event === event && each.data.bufferedMs === bufferedMs)) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.fail(`no ${event} with ${bufferedMs}`);
+  };
+  report({ bufferedMs: 20_000 });
+  await until("playback.position", 20_000);
+  assert.equal(session.state().bufferedMs, 20_000);
+  report({ transport: "paused", bufferedMs: 30_000 });
+  await until("playback.state", 30_000);
+  report({ transport: "paused", bufferedMs: 60_000 });
+  await until("playback.state", 60_000);
+  // the next track has loaded nothing until the player says so
+  report({ trackId: "t2", positionMs: 0 });
+  for (let i = 0; i < 100 && session.state().trackId !== "t2"; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(session.state().trackId, "t2");
+  assert.equal(session.state().bufferedMs, undefined);
+  service.stop();
+});
+
 test("a window that doesn't answer times out", async () => {
   const { service } = setup({ answer: false, answerMs: 30 });
   await register(service);

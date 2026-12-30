@@ -2,7 +2,7 @@
 // device reports once a second, and the log of what it played.
 import type { components } from "../generated/openapi/schema.d.ts";
 import { PlaybackError } from "./errors.ts";
-import { playsType, type HandoverPlaylist, type NextTrack, type Renderer, type Sound, type Transport } from "./renderer.ts";
+import { playsType, type HandoverPlaylist, type NextTrack, type Renderer, type RendererStatus, type Sound, type Transport } from "./renderer.ts";
 
 /** The upcoming track, as a device's screen shows it. */
 function nextTrack(item: QueueItem | undefined): NextTrack | undefined {
@@ -396,7 +396,7 @@ export class PlaybackSession {
       const status = await this.#renderer.status();
       this.#failures = 0;
       if (status.trackId !== undefined && (await this.#followed(status.trackId))) return;
-      await this.#observe(status.transport, status.positionMs, status.durationMs);
+      await this.#observe(status);
     } catch (error) {
       this.#failures++;
       if (this.#failures === FAILURES_BEFORE_ERROR) {
@@ -411,7 +411,7 @@ export class PlaybackSession {
     }
   }
 
-  async #observe(transport: Transport, filePositionMs: number | undefined, fileDurationMs: number | undefined): Promise<void> {
+  async #observe({ transport, positionMs: filePositionMs, durationMs: fileDurationMs, bufferedMs: fileBufferedMs }: RendererStatus): Promise<void> {
     const current = this.#current;
     if (!current) {
       this.#setState({ transport });
@@ -420,6 +420,7 @@ export class PlaybackSession {
     }
     const now = this.#now();
     const positionMs = filePositionMs === undefined ? undefined : Math.max(0, filePositionMs - current.startMs);
+    const bufferedMs = fileBufferedMs === undefined ? undefined : Math.max(0, fileBufferedMs - current.startMs);
     if (current.durationMs === undefined && fileDurationMs !== undefined) current.durationMs = Math.max(0, fileDurationMs - current.startMs);
 
     if (transport === "playing") {
@@ -455,19 +456,23 @@ export class PlaybackSession {
     }
 
     const transportChanged = transport !== this.#state.transport;
+    // while it plays, the positions tell
+    const loadedOn = transport !== "playing" && bufferedMs !== undefined && bufferedMs !== this.#state.bufferedMs;
     this.#setState(
       {
         transport,
         ...(positionMs !== undefined && { positionMs }),
         ...(current.durationMs !== undefined && { durationMs: current.durationMs }),
+        ...(bufferedMs !== undefined && { bufferedMs }),
       },
-      transportChanged
+      transportChanged || loadedOn
     );
     if (transport === "playing" && positionMs !== undefined) {
       this.#options.publish("playback.position", {
         mediaId: current.mediaId,
         positionMs,
         ...(current.durationMs !== undefined && { durationMs: current.durationMs }),
+        ...(bufferedMs !== undefined && { bufferedMs }),
       });
     }
   }
@@ -550,6 +555,8 @@ export class PlaybackSession {
       delete state.positionMs;
       delete state.durationMs;
     }
+    // of the track before
+    if (state.mediaId !== before.mediaId && change.bufferedMs === undefined) delete state.bufferedMs;
     this.#state = state;
     const isOther = before.transport !== state.transport || before.mediaId !== state.mediaId;
     const kept = this.#kept;
@@ -563,6 +570,7 @@ export class PlaybackSession {
       ...(state.trackId !== undefined && { trackId: state.trackId }),
       ...(state.positionMs !== undefined && { positionMs: state.positionMs }),
       ...(state.durationMs !== undefined && { durationMs: state.durationMs }),
+      ...(state.bufferedMs !== undefined && { bufferedMs: state.bufferedMs }),
     });
   }
 }

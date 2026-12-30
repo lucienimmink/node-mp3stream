@@ -46,6 +46,8 @@ export interface RendererStatus {
   /** In the file, not in a segment. */
   positionMs?: number;
   durationMs?: number;
+  /** How far it has loaded, in the file; only a DAC player says so. */
+  bufferedMs?: number;
 }
 
 export interface RendererVolume {
