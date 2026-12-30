@@ -222,7 +222,10 @@ test("a request, its audio and its log lines end up in the caller's trace", asyn
   // Skipping the track: the browser closes the connection with most of the file still to come.
   const skipped = await fetch(url);
   assert.equal(skipped.status, 200);
-  await skipped.body?.cancel();
+  // The answer comes before the file is opened: wait for its first bytes, as the file goes next.
+  const reader = skipped.body!.getReader();
+  assert.ok((await reader.read()).value?.length);
+  await reader.cancel();
   // The file disappears after its address was made: a 500 the app used to keep to itself.
   rmSync(path.join(musicRoot, "track.mp3"));
   assert.equal((await fetch(url)).status, 500);

@@ -77,8 +77,13 @@ mediaRoutes.get("/api/media/:token", async (c) => {
   }
 });
 
-/** Closing the response early destroys the file stream with an AbortError; any other error is the file's own. */
-const isReadError = (error: Error | null | undefined) => !!error && error.name !== "AbortError";
+/**
+ * Closing the response early destroys the file stream with an AbortError; any other error is
+ * the file's own. When the file could not be opened after that either, both come as one
+ * AggregateError, which has the code of the first.
+ */
+const isReadError = (error: (Error & { code?: unknown }) | null | undefined) =>
+  !!error && error.name !== "AbortError" && error.code !== "ABORT_ERR";
 
 /** Records how sending an audio file ended, which is long after the response has started. */
 function followMediaStream(c: Context, stream: fs.ReadStream, mediaId: string): void {
