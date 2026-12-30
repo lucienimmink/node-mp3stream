@@ -18,6 +18,7 @@ Dockerfile
 compose*.yaml
 LICENCE
 README.md
+docs
 scanner.logs
 users.db
 progress.txt
