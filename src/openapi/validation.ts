@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import type { Context, Next } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import * as Ajv2020Module from "ajv/dist/2020.js";
 import * as addFormatsModule from "ajv-formats";
 
@@ -19,7 +20,18 @@ export async function rejectLegacyJwt(c: Context, next: Next) {
   await next();
 }
 
-export function validateJsonBody(operationId: string) {
+const maxJsonBytes = 1024 * 1024;
+/** For requests with a list of up to 10,000 tracks, or of 2,000 files with their tags. */
+export const maxJsonListBytes = 16 * 1024 * 1024;
+
+/** Refuses a JSON body before it fills the memory: parsing takes several times its size. */
+export const limitJsonBody = (maxSize = maxJsonBytes) =>
+  bodyLimit({
+    maxSize,
+    onError: (c) => c.json({ error: { code: "PAYLOAD_TOO_LARGE", message: "The request body is too large" } }, 413),
+  });
+
+export function validateJsonBody(operationId: string, maxSize = maxJsonBytes) {
   const operation = Object.values(document.paths as Record<string, any>)
     .flatMap((pathItem: any) => ["get", "post", "put", "delete", "patch"].map((method) => pathItem[method]).filter(Boolean))
     .find((operation: any) => operation.operationId === operationId);
@@ -28,7 +40,9 @@ export function validateJsonBody(operationId: string) {
   // Compile once per route: compiling per request re-processes the whole spec and grows Ajv's cache without bound.
   const validate = schema ? ajv.compile({ ...document, ...schema }) : undefined;
 
-  return async (c: Context, next: Next) => {
+  const limit = limitJsonBody(maxSize);
+
+  const check = async (c: Context, next: Next) => {
     if (!requestBody) return next();
     const contentType = c.req.header("content-type")?.split(";")[0];
     if (contentType !== "application/json" || !c.req.raw.body) {
@@ -46,5 +60,13 @@ export function validateJsonBody(operationId: string) {
       }
     }
     await next();
+  };
+
+  return async (c: Context, next: Next) => {
+    let answer: Response | void = undefined;
+    const refused = await limit(c, async () => {
+      answer = await check(c, next);
+    });
+    return refused ?? answer;
   };
 }

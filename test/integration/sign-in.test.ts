@@ -1,6 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import bcrypt from "bcryptjs";
@@ -78,6 +78,66 @@ test("an unknown name takes a password check too, and is always refused", async 
   assert.equal(compare.mock.callCount(), 3);
 });
 
+test("only the server's own user may read the accounts, also those of an earlier version", { skip: process.platform === "win32" }, async () => {
+  const file = process.env.USERS_DB!;
+  const mode = () => statSync(file).mode & 0o777;
+  users.listUsers();
+  assert.equal(mode(), 0o600);
+  const earlier = path.join(directory, "earlier.db");
+  const { DatabaseSync } = await import("node:sqlite");
+  const database = new DatabaseSync(earlier);
+  database.exec("CREATE TABLE users (username TEXT, password TEXT)");
+  database.close();
+  chmodSync(earlier, 0o644);
+  process.env.USERS_DB = earlier;
+  try {
+    users.migrateUsers();
+    assert.equal(statSync(earlier).mode & 0o777, 0o600);
+  } finally {
+    process.env.USERS_DB = file;
+  }
+});
+
+test("sign-ins are logged with their address, never with a password or an unknown name", async (t) => {
+  const { ensureKeys, readPublicKey, crypto, cryptoAlgorithm } = await import("../../src/auth/keys.ts");
+  await ensureKeys();
+  await users.addUser("bert", "right-password", false);
+  const key = await crypto.subtle.importKey("jwk", readPublicKey(), cryptoAlgorithm, false, ["encrypt"]);
+  const lines: string[] = [];
+  const { default: winston } = await import("winston");
+  t.mock.method(winston.transports.File.prototype, "log", (entry: Record<symbol, string>, done: () => void) => {
+    lines.push(entry[Symbol.for("message")]!);
+    done();
+  });
+  const send = async (credentials: object) => {
+    const encrypted = await crypto.subtle.encrypt(
+      { name: cryptoAlgorithm.name },
+      key,
+      new TextEncoder().encode(JSON.stringify(credentials))
+    );
+    const response = await app.request(
+      "/authenticate",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ encryptedPayload: Buffer.from(encrypted).toString("base64") }),
+      },
+      { incoming: { socket: { remoteAddress: "203.0.113.50" } } }
+    );
+    return response.status;
+  };
+  assert.equal(await send({ name: "bert", password: "right-password" }), 200);
+  assert.equal(await send({ name: "bert", password: "wrong-password" }), 401);
+  assert.equal(await send({ name: "typed-in-the-wrong-field", password: "wrong-password" }), 401);
+  assert.equal(await send({ name: "bert" }), 401);
+  const log = lines.join("\n");
+  assert.match(log, /info: "bert" signed in from "203\.0\.113\.50"/);
+  assert.match(log, /warn: Sign-in from "203\.0\.113\.50" refused: wrong name or password for "bert"/);
+  assert.match(log, /refused: wrong name or password for an unknown account/);
+  assert.match(log, /refused: no name or password/);
+  assert.doesNotMatch(log, /right-password|wrong-password|typed-in-the-wrong-field/);
+});
+
 test("a real sign-in works, and wrong passwords for one account run out from any address", async () => {
   const { ensureKeys, readPublicKey, crypto, cryptoAlgorithm } = await import("../../src/auth/keys.ts");
   await ensureKeys();
@@ -102,4 +162,43 @@ test("a real sign-in works, and wrong passwords for one account run out from any
   const answers = await Promise.all(Array.from({ length: maxPerAccount + 1 }, (_, i) => send(wrong, `198.51.100.${i}`)));
   assert.equal(answers.filter(({ status }) => status === 429).length, 1);
   assert.equal((await send(right, "203.0.113.41")).status, 429);
+});
+
+test("a signed-in account cannot send a JSON body that fills the memory", async () => {
+  const { generateJwt } = await import("../../src/auth/jwt.ts");
+  await users.addUser("carl", "password", false, true);
+  const Authorization = `Bearer ${await generateJwt({ name: "carl" })}`;
+  const send = (method: string, route: string, bytes: number, chunked = false) => {
+    const text = JSON.stringify({ filler: "a".repeat(bytes) });
+    const body = chunked ? new Blob([text]).stream() : text;
+    return app.request(route, {
+      method,
+      headers: {
+        Authorization,
+        "Content-Type": "application/json",
+        ...(!chunked && { "Content-Length": String(text.length) }),
+      },
+      body,
+      ...(chunked && { duplex: "half" }),
+    } as RequestInit);
+  };
+  const mebibyte = 1024 * 1024;
+  for (const chunked of [false, true]) {
+    const refused = await send("POST", "/api/media", mebibyte, chunked);
+    assert.equal(refused.status, 413);
+    assert.equal((await refused.json()).error.code, "PAYLOAD_TOO_LARGE");
+  }
+  assert.equal((await send("POST", "/api/uploads/some-upload-id-1234/commit", mebibyte)).status, 413);
+  // long lists of tracks or files may be larger: these get as far as the check of what is in them
+  const lists = [
+    ["POST", "/api/uploads"],
+    ["PUT", "/api/playback/clients/client-1234/now-playing"],
+    ["PUT", "/api/playback/targets/some-target/media"],
+    ["PUT", "/api/playback/targets/some-target/next"],
+    ["POST", "/api/playback/targets/some-target/remote"],
+  ] as const;
+  for (const [method, route] of lists) {
+    assert.equal((await send(method, route, 2 * mebibyte)).status, 400, route);
+    assert.equal((await send(method, route, 16 * mebibyte)).status, 413, route);
+  }
 });

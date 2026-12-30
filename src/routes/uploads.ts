@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { accountName, bearerAuth } from "../middleware/bearerAuth.ts";
-import { validateJsonBody } from "../openapi/validation.ts";
+import { limitJsonBody, maxJsonListBytes, validateJsonBody } from "../openapi/validation.ts";
 import { canUpload } from "../auth/users.ts";
 import { startLibraryScan } from "../library/scan.ts";
 import createLogger from "../platform/logger.ts";
@@ -56,7 +56,7 @@ uploadRoutes.get("/api/uploads", bearerAuth, async (c) => {
   }, 200);
 });
 
-uploadRoutes.post("/api/uploads", bearerAuth, requireUploader, validateJsonBody("createUpload"), async (c) => {
+uploadRoutes.post("/api/uploads", bearerAuth, requireUploader, validateJsonBody("createUpload", maxJsonListBytes), async (c) => {
   const { files, sendAll } = await c.req.json<{ files: UploadFileRequest[]; sendAll?: boolean }>();
   try {
     return c.json(await uploadStore().create(accountName(c) ?? "", files, { sendAll: sendAll === true }), 201);
@@ -110,7 +110,7 @@ uploadRoutes.put("/api/uploads/:uploadId/files/:fileId", bearerAuth, requireUplo
   }
 });
 
-uploadRoutes.post("/api/uploads/:uploadId/commit", bearerAuth, requireUploader, async (c) => {
+uploadRoutes.post("/api/uploads/:uploadId/commit", bearerAuth, requireUploader, limitJsonBody(), async (c) => {
   const options = { dryRun: false, overwrite: false };
   if (c.req.header("content-type")?.split(";")[0] === "application/json") {
     try {

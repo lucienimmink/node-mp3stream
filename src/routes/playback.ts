@@ -1,7 +1,7 @@
 import { trace } from "@opentelemetry/api";
 import { Hono, type Context } from "hono";
 import { accountName, bearerAuth } from "../middleware/bearerAuth.ts";
-import { validateJsonBody } from "../openapi/validation.ts";
+import { maxJsonListBytes, validateJsonBody } from "../openapi/validation.ts";
 import createLogger from "../platform/logger.ts";
 import type { ClientReport, OutputMode, RemoteCommand } from "../playback/client.ts";
 import { PlaybackError } from "../playback/errors.ts";
@@ -86,7 +86,7 @@ playbackRoutes.post("/api/playback/clients/:clientId/reports", bearerAuth, valid
   return c.body(null, 204);
 }));
 
-playbackRoutes.put("/api/playback/clients/:clientId/now-playing", bearerAuth, validateJsonBody("publishPlaybackClientNowPlaying"), clientRoute(async (c, clientId) => {
+playbackRoutes.put("/api/playback/clients/:clientId/now-playing", bearerAuth, validateJsonBody("publishPlaybackClientNowPlaying", maxJsonListBytes), clientRoute(async (c, clientId) => {
   getPlaybackService().publishNowPlaying(accountName(c), clientId, await c.req.json<NowPlaying>());
   return c.body(null, 204);
 }));
@@ -96,12 +96,12 @@ playbackRoutes.post("/api/playback/discover", bearerAuth, playbackRoute((c) => {
   return c.body(null, 202);
 }));
 
-playbackRoutes.put("/api/playback/targets/:targetId/media", bearerAuth, validateJsonBody("loadPlaybackMedia"), playbackRoute(async (c, targetId) => {
+playbackRoutes.put("/api/playback/targets/:targetId/media", bearerAuth, validateJsonBody("loadPlaybackMedia", maxJsonListBytes), playbackRoute(async (c, targetId) => {
   const request = await c.req.json<LoadRequest>();
   return c.json(await control(c, targetId).load(request), 200);
 }));
 
-playbackRoutes.put("/api/playback/targets/:targetId/next", bearerAuth, validateJsonBody("setPlaybackTargetNext"), playbackRoute(async (c, targetId) => {
+playbackRoutes.put("/api/playback/targets/:targetId/next", bearerAuth, validateJsonBody("setPlaybackTargetNext", maxJsonListBytes), playbackRoute(async (c, targetId) => {
   const { next, playlist } = await c.req.json<{ next: QueueItem[]; playlist?: HandoverPlaylist }>();
   control(c, targetId).setNext(next, playlist);
   return c.body(null, 204);
@@ -151,7 +151,7 @@ playbackRoutes.get("/api/playback/targets/:targetId/state", bearerAuth, playback
 playbackRoutes.get("/api/playback/targets/:targetId/now-playing", bearerAuth, playbackRoute((c, targetId) =>
   c.json(getPlaybackService().nowPlaying(targetId, accountName(c)), 200)));
 
-playbackRoutes.post("/api/playback/targets/:targetId/remote", bearerAuth, validateJsonBody("sendPlaybackRemoteCommand"), playbackRoute(async (c, targetId) => {
+playbackRoutes.post("/api/playback/targets/:targetId/remote", bearerAuth, validateJsonBody("sendPlaybackRemoteCommand", maxJsonListBytes), playbackRoute(async (c, targetId) => {
   await getPlaybackService().remote(targetId, accountName(c), await c.req.json<RemoteCommand>(), clientName(c));
   return c.body(null, 204);
 }));

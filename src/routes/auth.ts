@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { bearerAuth } from "../middleware/bearerAuth.ts";
 import { validateJsonBody } from "../openapi/validation.ts";
 import { crypto, cryptoAlgorithm, readPrivateKey, readPublicKey } from "../auth/keys.ts";
-import { checkUser, sessionVersion } from "../auth/users.ts";
+import { checkUser, hasUser, sessionVersion } from "../auth/users.ts";
 import { generateJwt } from "../auth/jwt.ts";
 import { SignInLimit } from "../auth/signInLimit.ts";
 import { clientAddress } from "../platform/clientAddress.ts";
@@ -43,6 +43,7 @@ authRoutes.post("/authenticate", smallBody, validateJsonBody("authenticate"), as
     step = "reading the credentials";
     const credentials = JSON.parse(new TextDecoder().decode(decrypted)) as { name?: unknown; password?: unknown };
     if (typeof credentials.name !== "string" || typeof credentials.password !== "string") {
+      logger.warn(`Sign-in from ${forLog(address)} refused: no name or password`);
       return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
     }
     step = "checking the account";
@@ -54,16 +55,20 @@ authRoutes.post("/authenticate", smallBody, validateJsonBody("authenticate"), as
     // Read before the password: a session that is ended meanwhile must not come out of this.
     const version = sessionVersion(credentials.name);
     if (!(await checkUser(credentials.name, credentials.password))) {
+      // Not a name without an account: that may be a password, typed in the wrong field.
+      const account = hasUser(credentials.name) ? forLog(credentials.name) : "an unknown account";
+      logger.warn(`Sign-in from ${forLog(address)} refused: wrong name or password for ${account}`);
       return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
     }
     signInLimit.succeeded(address, credentials.name, startedAt);
     step = "issuing tokens";
     const jwt = await generateJwt({ name: credentials.name, sessionVersion: version });
     const refreshToken = issueRefreshToken(credentials.name, version);
+    logger.info(`${forLog(credentials.name)} signed in from ${forLog(address)}`);
     return c.json({ jwt, refreshToken }, 200);
   } catch (error) {
     // Never the error's message: JSON.parse quotes the text it failed on, here a key or a password.
-    logger.error(`Sign-in failed while ${step}: ${errorName(error)}`);
+    logger.error(`Sign-in from ${forLog(address)} failed while ${step}: ${errorName(error)}`);
     return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
   }
 });

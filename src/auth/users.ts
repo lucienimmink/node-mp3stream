@@ -20,9 +20,21 @@ function openDatabase(): DatabaseSync {
   const database = new DatabaseSync(file, { timeout: 2000 });
   if (!migrated.has(file)) {
     migrate(database);
+    if (process.platform !== "win32") keepPrivate(file);
     migrated.add(file);
   }
   return database;
+}
+
+/** Only the server's own user may read the password hashes; earlier versions left the file open to others. */
+function keepPrivate(file: string): void {
+  if ((fs.statSync(file).mode & 0o077) === 0) return;
+  try {
+    fs.chmodSync(file, 0o600);
+  } catch (error) {
+    // Another user's file, or a volume without modes: signing in matters more.
+    process.emitWarning(`Other users of this machine may be able to read ${file}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /**
