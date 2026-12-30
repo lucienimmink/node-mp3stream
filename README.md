@@ -127,7 +127,15 @@ pnpm users add <name>              # asks for the password, and whether the acco
 pnpm users plugins <name> on|off   # allow or forbid installing and managing plugins later
 pnpm users uploads <name> on|off   # allow or forbid uploading files to the collection later
 pnpm users list
+pnpm users password <name>         # set another password; signs the account out on every device
+pnpm users signout <name>          # sign the account out on every device, such as after losing a phone
+pnpm users remove <name>           # remove the account; the music stays
 ```
+
+These work at once, without restarting the server. Only what is open already goes
+on for a moment: the event stream for up to 15 seconds, and a media address for up
+to 15 minutes. Servers that share a `JWT_SECRET` have to share
+`USERS_DB` as well, or signing out counts for one of them only.
 
 After signing in, build the music database with `POST /rescan`.
 

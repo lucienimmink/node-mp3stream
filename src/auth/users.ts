@@ -17,7 +17,7 @@ function databasePath(): string {
 function openDatabase(): DatabaseSync {
   const file = databasePath();
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const database = new DatabaseSync(file);
+  const database = new DatabaseSync(file, { timeout: 2000 });
   if (!migrated.has(file)) {
     migrate(database);
     migrated.add(file);
@@ -39,6 +39,9 @@ function migrate(database: DatabaseSync): void {
   if (!columns.some((column) => column.name === "canUpload")) {
     database.exec("ALTER TABLE users ADD COLUMN canUpload INTEGER NOT NULL DEFAULT 0");
   }
+  // Apart from the users, so that it outlives a removed account: its tokens must not
+  // work again when an account with the same name is added.
+  database.exec("CREATE TABLE IF NOT EXISTS sessions (username TEXT PRIMARY KEY, version INTEGER NOT NULL)");
 }
 
 function withDatabase<T>(work: (database: DatabaseSync) => T): T {
@@ -69,6 +72,61 @@ export async function checkUser(account: string, password: string): Promise<bool
   return matches && row.known === 1;
 }
 
+/**
+ * The version of an account's sessions. Tokens carry the one they were issued with, and
+ * stop working when it goes up. Tokens from before there were versions count as 0.
+ */
+export function sessionVersion(account: string): number {
+  const row = withDatabase((database) =>
+    database.prepare("SELECT version FROM sessions WHERE username = ?").get(account)
+  ) as { version?: unknown } | undefined;
+  return typeof row?.version === "number" ? row.version : 0;
+}
+
+/** Changes an account and ends its sessions: both, or neither. */
+function changeAndEndSessions(account: string, change: (database: DatabaseSync) => boolean): void {
+  withDatabase((database) => {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      if (!change(database)) throw new UserNotFoundError(`There is no account named ${account}`);
+      database
+        .prepare(
+          "INSERT INTO sessions (username, version) VALUES (?, 1) ON CONFLICT (username) DO UPDATE SET version = version + 1"
+        )
+        .run(account);
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  });
+}
+
+/** Signs an account out on every device. */
+export function endSessions(account: string): void {
+  changeAndEndSessions(
+    account,
+    (database) => database.prepare("SELECT 1 FROM users WHERE username = ?").get(account) !== undefined
+  );
+}
+
+/** Sets another password, and signs the account out on every device. */
+export async function setPassword(account: string, password: string): Promise<void> {
+  const hash = await bcrypt.hash(password, 12);
+  changeAndEndSessions(
+    account,
+    (database) => database.prepare("UPDATE users SET password = ? WHERE username = ?").run(hash, account).changes !== 0
+  );
+}
+
+/** Removes an account, and ends its sessions. */
+export function removeUser(account: string): void {
+  changeAndEndSessions(
+    account,
+    (database) => database.prepare("DELETE FROM users WHERE username = ?").run(account).changes !== 0
+  );
+}
+
 /** Read from the database on every call, so taking the right away works at once. */
 export function canManagePlugins(account: string | undefined): boolean {
   if (!account) return false;
@@ -92,6 +150,10 @@ export function setCanUpload(account: string, mayUpload: boolean): void {
     const result = database.prepare("UPDATE users SET canUpload = ? WHERE username = ?").run(mayUpload ? 1 : 0, account);
     if (result.changes === 0) throw new UserNotFoundError(`There is no account named ${account}`);
   });
+}
+
+export function hasUser(account: string): boolean {
+  return withDatabase((database) => database.prepare("SELECT 1 FROM users WHERE username = ?").get(account)) !== undefined;
 }
 
 export async function addUser(

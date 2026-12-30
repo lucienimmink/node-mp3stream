@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { sign, verify } from "hono/jwt";
+import { sessionVersion } from "./users.ts";
 
 const secretPath = path.resolve("./public/data/secure/jwt-secret");
 
@@ -33,18 +34,23 @@ export async function generateJwt(payload: Record<string, unknown>): Promise<str
 
 async function verifiedPayload(token: string): Promise<Record<string, unknown> | null> {
   if (!token || token.length > 8192) return null;
+  let decoded: Record<string, unknown>;
   try {
-    const decoded = await verify(token, getJwtSecret(), "HS256");
+    decoded = await verify(token, getJwtSecret(), "HS256");
     const now = Math.floor(Date.now() / 1000);
     const valid = typeof decoded.iat === "number" &&
       typeof decoded.exp === "number" &&
       decoded.iat <= now &&
       decoded.exp > now &&
       decoded.exp > decoded.iat;
-    return valid ? decoded : null;
+    if (!valid) return null;
   } catch {
     return null;
   }
+  // Outside the try: a database that cannot be read is an error, not a bad token.
+  const issuedWith = typeof decoded.sessionVersion === "number" ? decoded.sessionVersion : 0;
+  if (typeof decoded.name === "string" && issuedWith < sessionVersion(decoded.name)) return null;
+  return decoded;
 }
 
 export async function validateJwt(token: string): Promise<boolean> {

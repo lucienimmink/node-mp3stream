@@ -6,10 +6,21 @@ import { getLookupServices, setLookupServices } from "../library/lookupServices.
 import { validateJsonBody } from "../openapi/validation.ts";
 import createLogger from "../platform/logger.ts";
 import { getPlaybackService, remotePlaybackEnabled } from "../playback/service.ts";
+import { sessionVersion } from "../auth/users.ts";
 import { registerSseClient, writeSse } from "../platform/events.ts";
 import { clientIdOf } from "./playback.ts";
 
 const logger = createLogger("app");
+
+/** Whether the account was signed out everywhere since its sessions had this version. */
+function sessionsEnded(account: string | undefined, version: number): boolean {
+  try {
+    return sessionVersion(account ?? "") > version;
+  } catch (error) {
+    logger.warn(`Unable to check the session of an event stream: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
 
 /** The collection's scan, and the event stream that reports it and everything else. */
 export const libraryRoutes = new Hono();
@@ -52,16 +63,21 @@ libraryRoutes.put("/api/lookup/services", bearerAuth, validateJsonBody("setLooku
 libraryRoutes.get("/stream", bearerAuth, async (c) => {
   const clientId = clientIdOf(c.req.query("clientId"));
   const account = accountName(c);
+  const version = sessionVersion(account ?? "");
   const response = streamSSE(c, async (stream) => {
     const unregister = registerSseClient(stream, account, clientId);
     if (clientId !== undefined && remotePlaybackEnabled()) getPlaybackService().clientStreamOpened(account, clientId);
+    let end = () => {};
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    stream.onAbort(() => end());
     const keepAlive = setInterval(() => {
+      if (sessionsEnded(account, version)) return end();
       void stream.write(": keep-alive\n\n");
     }, 15_000);
     keepAlive.unref();
     try {
       await writeSse(stream, "library.scan-progress", getLibraryScanProgress());
-      await new Promise<void>((resolve) => stream.onAbort(() => resolve()));
+      await ended;
     } finally {
       clearInterval(keepAlive);
       unregister();

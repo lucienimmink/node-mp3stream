@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { bearerAuth } from "../middleware/bearerAuth.ts";
 import { validateJsonBody } from "../openapi/validation.ts";
 import { crypto, cryptoAlgorithm, readPrivateKey, readPublicKey } from "../auth/keys.ts";
-import { checkUser } from "../auth/users.ts";
+import { checkUser, sessionVersion } from "../auth/users.ts";
 import { generateJwt } from "../auth/jwt.ts";
 import { SignInLimit } from "../auth/signInLimit.ts";
 import { clientAddress } from "../platform/clientAddress.ts";
@@ -51,13 +51,15 @@ authRoutes.post("/authenticate", smallBody, validateJsonBody("authenticate"), as
       logger.warn(`Sign-in from ${forLog(address)} refused: too many failed ones to one account`);
       return tooManySignIns(c, accountWait);
     }
+    // Read before the password: a session that is ended meanwhile must not come out of this.
+    const version = sessionVersion(credentials.name);
     if (!(await checkUser(credentials.name, credentials.password))) {
       return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
     }
     signInLimit.succeeded(address, credentials.name, startedAt);
     step = "issuing tokens";
-    const jwt = await generateJwt({ name: credentials.name });
-    const refreshToken = issueRefreshToken(credentials.name);
+    const jwt = await generateJwt({ name: credentials.name, sessionVersion: version });
+    const refreshToken = issueRefreshToken(credentials.name, version);
     return c.json({ jwt, refreshToken }, 200);
   } catch (error) {
     // Never the error's message: JSON.parse quotes the text it failed on, here a key or a password.
@@ -69,8 +71,8 @@ authRoutes.post("/authenticate", smallBody, validateJsonBody("authenticate"), as
 authRoutes.post("/refresh-token", smallBody, validateJsonBody("refreshAccessToken"), async (c) => {
   const body = await c.req.json<{ refreshToken: string }>();
   const rotated = rotateRefreshToken(body.refreshToken);
-  if (!rotated) return c.body(null, 401);
-  const jwt = await generateJwt({ name: rotated.username });
+  if (!rotated || rotated.sessionVersion < sessionVersion(rotated.username)) return c.body(null, 401);
+  const jwt = await generateJwt({ name: rotated.username, sessionVersion: rotated.sessionVersion });
   return c.json({ jwt, refreshToken: rotated.refreshToken }, 200);
 });
 
