@@ -1,7 +1,7 @@
 import path from "node:path";
-import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context, Next } from "hono";
 import { withoutArtworkVersion } from "../library/artwork.ts";
+import { socketAddress } from "../platform/clientAddress.ts";
 import createLogger from "../platform/logger.ts";
 import { forLog, isInside, realpathOrNull, resolveRequestPath } from "../platform/requestPath.ts";
 
@@ -36,15 +36,6 @@ const deniedFiles = [
   "scan-pending.json",
 ].map((name) => path.resolve("./public/data", name));
 const logger = createLogger("secure-files");
-
-function clientAddress(c: Context): string | undefined {
-  try {
-    return getConnInfo(c).remote.address;
-  } catch {
-    // No socket, e.g. requests made in-process through app.request().
-    return undefined;
-  }
-}
 
 const realDenied = new Map<string, string | null>();
 
@@ -87,7 +78,7 @@ export async function denySecureFiles(c: Context, next: Next) {
   ) {
     logger.warn(
       `Blocked HTTP access to secure files: method=${c.req.method} path=${forLog(c.req.path)} ` +
-      `ip=${forLog(clientAddress(c))} forwardedFor=${forLog(c.req.header("x-forwarded-for"))} ` +
+      `ip=${forLog(socketAddress(c))} forwardedFor=${forLog(c.req.header("x-forwarded-for"))} ` +
       `userAgent=${forLog(c.req.header("user-agent"))}`
     );
     return c.text("Not Found", 404);

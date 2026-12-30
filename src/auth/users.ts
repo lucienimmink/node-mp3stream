@@ -57,11 +57,16 @@ export function migrateUsers(): void {
 
 export async function checkUser(account: string, password: string): Promise<boolean> {
   if (!account || !password) return false;
+  // An unknown name is checked against another account's password, and refused whatever
+  // comes out: answering at once would tell which names exist.
   const row = withDatabase((database) =>
-    database.prepare("SELECT password FROM users WHERE username = ?").get(account)
-  ) as { password?: unknown } | undefined;
+    database
+      .prepare("SELECT password, username = ? AS known FROM users ORDER BY known DESC LIMIT 1")
+      .get(account)
+  ) as { password?: unknown; known?: unknown } | undefined;
   if (typeof row?.password !== "string") return false;
-  return bcrypt.compare(password, row.password);
+  const matches = await bcrypt.compare(password, row.password);
+  return matches && row.known === 1;
 }
 
 /** Read from the database on every call, so taking the right away works at once. */

@@ -1,17 +1,38 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { bearerAuth } from "../middleware/bearerAuth.ts";
 import { validateJsonBody } from "../openapi/validation.ts";
 import { crypto, cryptoAlgorithm, readPrivateKey, readPublicKey } from "../auth/keys.ts";
 import { checkUser } from "../auth/users.ts";
 import { generateJwt } from "../auth/jwt.ts";
+import { SignInLimit } from "../auth/signInLimit.ts";
+import { clientAddress } from "../platform/clientAddress.ts";
 import createLogger from "../platform/logger.ts";
+import { forLog } from "../platform/requestPath.ts";
 import { issueRefreshToken, rotateRefreshToken } from "../auth/refreshTokens.ts";
 
 const logger = createLogger("app");
 
 export const authRoutes = new Hono();
 
-authRoutes.post("/authenticate", validateJsonBody("authenticate"), async (c) => {
+const signInLimit = new SignInLimit();
+
+/** Anyone can send these, so a body is refused before it fills the memory. Real ones are under 1 KB. */
+const smallBody = bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.body(null, 413) });
+
+function tooManySignIns(c: Context, wait: number) {
+  c.header("Retry-After", String(wait));
+  return c.json({ error: { code: "TOO_MANY_SIGN_INS", message: "Too many failed sign-ins. Try again later." } }, 429);
+}
+
+authRoutes.post("/authenticate", smallBody, validateJsonBody("authenticate"), async (c) => {
+  const address = clientAddress(c);
+  const startedAt = Date.now();
+  const addressWait = signInLimit.fromAddress(address, startedAt);
+  if (addressWait !== undefined) {
+    logger.warn(`Sign-in refused: too many failed ones from ${forLog(address)}`);
+    return tooManySignIns(c, addressWait);
+  }
   let step = "reading the private key";
   try {
     const body = await c.req.json<{ encryptedPayload: string }>();
@@ -25,9 +46,15 @@ authRoutes.post("/authenticate", validateJsonBody("authenticate"), async (c) => 
       return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
     }
     step = "checking the account";
+    const accountWait = signInLimit.toAccount(credentials.name, startedAt);
+    if (accountWait !== undefined) {
+      logger.warn(`Sign-in from ${forLog(address)} refused: too many failed ones to one account`);
+      return tooManySignIns(c, accountWait);
+    }
     if (!(await checkUser(credentials.name, credentials.password))) {
       return c.json({ error: { code: "UNAUTHORIZED", message: "Invalid credentials" } }, 401);
     }
+    signInLimit.succeeded(address, credentials.name, startedAt);
     step = "issuing tokens";
     const jwt = await generateJwt({ name: credentials.name });
     const refreshToken = issueRefreshToken(credentials.name);
@@ -39,7 +66,7 @@ authRoutes.post("/authenticate", validateJsonBody("authenticate"), async (c) => 
   }
 });
 
-authRoutes.post("/refresh-token", validateJsonBody("refreshAccessToken"), async (c) => {
+authRoutes.post("/refresh-token", smallBody, validateJsonBody("refreshAccessToken"), async (c) => {
   const body = await c.req.json<{ refreshToken: string }>();
   const rotated = rotateRefreshToken(body.refreshToken);
   if (!rotated) return c.body(null, 401);
