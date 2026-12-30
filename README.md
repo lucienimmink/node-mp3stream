@@ -177,6 +177,16 @@ Modified` (`ETag` and `Last-Modified`), and downloads nothing. A reverse proxy
 doesn't have to compress it, but has to pass `Accept-Encoding` and
 `If-None-Match`, as they do unless told otherwise.
 
+## Artwork
+
+The server serves the art in `cache` in `MUSICDB`, where
+[art-downloader](https://github.com/lucienimmink/art-downloader) and uploads
+from JSMusicDB put it. `GET /image` finds the art of an album or artist. With
+`THUMBNAILS`, art-downloader also makes a version of at most 400 by 400
+pixels, in `cache/400`; `GET /image` then gives its address too, as
+`thumbnail`. The server doesn't resize art itself: art that was uploaded or
+replaced has no thumbnail until art-downloader has run again.
+
 ## Remote playback
 
 node-mp3stream can play music on devices on your network: DLNA renderers,

@@ -177,6 +177,47 @@ test("artwork upload makes an MBID-addressable cache entry", async () => {
   }
 });
 
+test("artwork lookup gives the thumbnail, unless the art is newer", async () => {
+  const mbid = randomUUID();
+  const cache = path.join(process.cwd(), "public", "data", "cache");
+  const art = path.join(cache, `${mbid}.jpg`);
+  const thumbnail = path.join(cache, "400", `${mbid}.webp`);
+  const hadFolder = existsSync(path.dirname(thumbnail));
+  const lookUp = async () => {
+    const response = await app.request(`/image?mbid=${mbid}`, { headers: { Host: "localhost" } });
+    return (await response.json()) as { url: string; thumbnail?: string };
+  };
+  mkdirSync(path.dirname(thumbnail), { recursive: true });
+  try {
+    writeFileSync(art, "large");
+    assert.deepEqual(Object.keys(await lookUp()), ["url"], "there is none yet");
+
+    writeFileSync(thumbnail, "small");
+    const made = new Date(Date.now() + 5000);
+    utimesSync(thumbnail, made, made);
+    const found = await lookUp();
+    assert.match(found.url, new RegExp(`/data/cache/v\\d+/${mbid}\\.jpg$`));
+    assert.match(
+      found.thumbnail ?? "",
+      new RegExp(`^//localhost/data/cache/v\\d+/400/${mbid}\\.webp$`)
+    );
+
+    const image = await app.request((found.thumbnail ?? "").replace("//localhost", ""));
+    assert.equal(image.status, 200);
+    assert.equal(await image.text(), "small");
+    assert.equal(image.headers.get("Content-Type"), "image/webp");
+    assert.equal(image.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+
+    const replaced = new Date(Date.now() + 10_000);
+    utimesSync(art, replaced, replaced);
+    assert.equal((await lookUp()).thumbnail, undefined, "of the art before");
+  } finally {
+    rmSync(art, { force: true });
+    rmSync(thumbnail, { force: true });
+    if (!hadFolder) rmSync(path.dirname(thumbnail), { recursive: true, force: true });
+  }
+});
+
 test("artwork lookup returns 404 when an MBID is not cached", async () => {
   const response = await app.request(`/image?mbid=${randomUUID()}`);
   assert.equal(response.status, 404);
@@ -504,6 +545,10 @@ test("files in public/data/secure can never be fetched over HTTP", async () => {
   const cacheLink = path.join(dataDirectory, "cache", `${linkName}.txt`);
   mkdirSync(path.dirname(cacheLink), { recursive: true });
   symlinkSync(path.join(secureDirectory, secretName), cacheLink);
+  const thumbnailLink = path.join(dataDirectory, "cache", "400", `${linkName}.txt`);
+  const hadThumbnails = existsSync(path.dirname(thumbnailLink));
+  mkdirSync(path.dirname(thumbnailLink), { recursive: true });
+  symlinkSync(path.join(secureDirectory, secretName), thumbnailLink);
 
   try {
     const control = await app.request(`/data/${publicName}`);
@@ -524,6 +569,9 @@ test("files in public/data/secure can never be fetched over HTTP", async () => {
       `/data/cache/v1/../../secure/${secretName}`,
       `/data/cache/v1/%2e%2e%2fsecure%2f${secretName}`,
       `/data/cache/v1/${linkName}.txt`,
+      `/data/cache/v1/400/../../secure/${secretName}`,
+      `/data/cache/v1/400/%2e%2e%2f%2e%2e%2fsecure%2f${secretName}`,
+      `/data/cache/v1/400/${linkName}.txt`,
       `/data/secure\\${secretName}`,
       `/data//secure/${secretName}`,
       `/data/./secure/${secretName}`,
@@ -541,6 +589,8 @@ test("files in public/data/secure can never be fetched over HTTP", async () => {
     rmSync(path.join(dataDirectory, publicName), { force: true });
     rmSync(path.join(dataDirectory, linkName), { force: true });
     rmSync(cacheLink, { force: true });
+    rmSync(thumbnailLink, { force: true });
+    if (!hadThumbnails) rmSync(path.dirname(thumbnailLink), { recursive: true, force: true });
   }
 });
 

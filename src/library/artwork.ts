@@ -136,6 +136,31 @@ export async function artworkFolder(
   }
 }
 
-/** The path of the file itself, for a path with a version from artworkFolder. */
+/** Where art-downloader puts art of at most 400 by 400 pixels, as WebP. */
+const thumbnailFolder = "400";
+
+/**
+ * The path of the thumbnail of cached art, with its version. None when there
+ * is none, or when the art was replaced after it was made: art-downloader then
+ * makes another one the next time it runs.
+ */
+export async function findArtworkThumbnail(
+  name: string,
+  cacheDirectory = path.resolve("./public/data/cache")
+): Promise<string | null> {
+  const thumbnail = `${path.parse(name).name}.webp`;
+  try {
+    const [art, small] = await Promise.all([
+      fs.stat(path.join(cacheDirectory, name)),
+      fs.stat(path.join(cacheDirectory, thumbnailFolder, thumbnail)),
+    ]);
+    if (!small.isFile() || small.mtimeMs < art.mtimeMs) return null;
+    return `/data/cache/v${Math.trunc(small.mtimeMs)}/${thumbnailFolder}/${thumbnail}`;
+  } catch {
+    return null;
+  }
+}
+
+/** The path of the file itself, for a path with a version from the functions above. */
 export const withoutArtworkVersion = (requestPath: string): string =>
-  requestPath.replace(/^\/data\/cache\/v\d+\/(?=[^/]+$)/, "/data/cache/");
+  requestPath.replace(/^\/data\/cache\/v\d+\/(?=(?:400\/)?[^/]+$)/, "/data/cache/");
