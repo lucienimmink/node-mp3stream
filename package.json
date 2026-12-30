@@ -36,7 +36,7 @@
     "users": "node src/cli/users.ts",
     "plugins": "node src/cli/plugins.ts",
     "uploads": "node src/cli/uploads.ts",
-    "spec:lint": "redocly lint api-spec/openapi.yaml",
+    "spec:lint": "redocly lint api-spec/openapi.yaml --config api-spec/redocly.yaml",
     "spec:bundle": "redocly bundle api-spec/openapi.yaml --output src/generated/openapi/openapi.json",
     "spec:generate": "node scripts/generate-openapi.mjs",
     "spec:check": "node scripts/check-generated.mjs",
