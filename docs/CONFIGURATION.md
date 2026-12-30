@@ -49,6 +49,7 @@ See [Remote playback](REMOTE-PLAYBACK.md).
 | `RENDERER_BASE_URL` | the server's own LAN address and port | The address devices fetch music from, such as `http://192.168.1.17:16882` |
 | `PUBLIC_BASE_URL`   | none                                  | The server's https address on the internet, for Cast album art      |
 | `CAST_APP_ID`       | Google's Default Media Receiver       | The Cast receiver app devices play in                               |
+| `PLAYBACK_SESSIONS` | `public/data/secure/playback-sessions.json` | What other JSMusicDB apps play, kept for when the server restarts |
 | `CAST_DEBUG`        | `false`                               | `true` shows the JSMusicDB receiver's debug overlay on the TV       |
 
 ## Logs and telemetry

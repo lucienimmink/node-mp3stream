@@ -111,11 +111,17 @@ The app that plays gets the whole playlist and moves on to the next track by
 itself, without a gap; the server follows it. The app that controls it
 can't be picked there in turn.
 
+The app that plays goes on while the server restarts. The server keeps what it
+played in `public/data/secure/playback-sessions.json`, and goes on with it when
+the app is back, so the one that controls it follows it again. An app that
+restarted too plays nothing any more: the server lets go of it after 30 seconds.
+Cast and DLNA devices are not kept: they stop after the track they play.
+
 A player that says it can, such as the DAC player on a shared device, also gets
 how the music should sound: the ReplayGain, balance and equalizer of the app
-that controls it. The server keeps the last of it while the music plays, in
-memory only, and sends it with every track it starts there. Every other device
-plays as it did.
+that controls it. The server keeps the last of it while the music plays,
+and sends it with every track it starts there. Every other device plays as it
+did.
 
 The DAC player also says whether it has its DAC to itself or shares it with other
 programs, and an app can change that. The player remembers it, not the server.

@@ -11,7 +11,8 @@ import { ClientRenderer, type OutputMode, type ClientReport, type RemoteCommand 
 import { DlnaRenderer } from "./dlna.ts";
 import { PlaybackError } from "./errors.ts";
 import type { Renderer } from "./renderer.ts";
-import { PlaybackSession } from "./session.ts";
+import { savedSessionsFile, type SavedSessions } from "./savedSessions.ts";
+import { PlaybackSession, type SessionSnapshot } from "./session.ts";
 import { searchCast } from "./mdns.ts";
 import { fetchDeviceDescription, listenSsdp, searchSsdp, type SsdpAnnouncement } from "./ssdp.ts";
 
@@ -30,6 +31,8 @@ const CLIENT_GRACE_MS = 30_000;
 /** A window renews its registration every 20 seconds or so: one not heard from in this long is gone. */
 const CLIENT_EXPIRY_MS = 90_000;
 const CLIENT_SWEEP_MS = 15_000;
+/** A window that plays reports every 5 seconds: after a restart of the server it has this long to say so. */
+const CLIENT_RESUME_MS = 30_000;
 
 /** A device a discovery round found. */
 export interface Discovered {
@@ -52,6 +55,8 @@ interface Entry {
     clientId: string;
     account: string | undefined;
     removal?: NodeJS.Timeout;
+    /** Until when it may say that it still plays what it did before the server restarted. */
+    resuming?: NodeJS.Timeout;
     /** When the window last registered or reported: its heartbeat. */
     seenAt: number;
     /** What it plays of its own, without the queue, and when it said so; undefined until it does. */
@@ -83,6 +88,9 @@ export interface PlaybackServiceOptions {
   /** How long a window may go without a registration or report. */
   clientExpiryMs?: number;
   clientSweepMs?: number;
+  clientResumeMs?: number;
+  /** What the windows played, kept over a restart of the server. */
+  saved?: SavedSessions;
   now?: () => number;
   /** How long a window has to answer a command. */
   clientAnswerMs?: number;
@@ -196,7 +204,8 @@ export class PlaybackService {
       if (changed) this.#publishFor(existing, "playback.target-updated", { target: structuredClone(target) });
       return;
     }
-    const clients = this.#options.clients;
+    const { clients, saved } = this.#options;
+    const before = saved?.get(id);
     const renderer = new ClientRenderer({
       send: (command) => clients.send(clientId, account, "playback.command", command, id),
       sendRemote: (event) => clients.send(clientId, account, "playback.remote", event, id),
@@ -221,12 +230,41 @@ export class PlaybackService {
       // the window puts its own server address before it
       mediaUrl: (token) => `/api/media/${token}`,
       mimeTypeOf,
+      ...(saved && {
+        save: (snapshot) => {
+          if (snapshot) saved.set(id, { ...(account !== undefined && { account }), snapshot });
+          else saved.delete(id);
+        },
+      }),
       ...(this.#options.pollMs !== undefined && { pollMs: this.#options.pollMs }),
     });
     this.#entries.set(id, entry);
     this.#startSweep();
     logger.info(`A JSMusicDB window lets itself be played on: ${registration.name} (${id})`);
-    this.#publishFor(entry, "playback.target-added", { target: structuredClone(target) });
+    // first, so that whoever hears of the window can ask what it plays
+    if (before && before.account === account) await this.#resume(entry, before.snapshot);
+    if (this.#entries.get(id) !== entry) return;
+    this.#publishFor(entry, "playback.target-added", { target: structuredClone(entry.target) });
+  }
+
+  /** The server restarted while the window played: its session goes on. */
+  async #resume(entry: Entry, snapshot: SessionSnapshot): Promise<void> {
+    const { client, session } = entry;
+    if (!client) return;
+    const { transport, positionMs, durationMs } = snapshot.state;
+    const { current } = snapshot;
+    client.renderer.resume({
+      transport,
+      ...(current && { trackId: current.item.metadata.id }),
+      ...(positionMs !== undefined && { positionMs }),
+      ...(durationMs !== undefined && { durationMs }),
+    }, snapshot.savedAt, current?.item.source.segment?.startMs ?? 0);
+    if (!(await session.restore(snapshot)) || transport === "paused") return;
+    // one that restarted too plays nothing, and doesn't say so
+    client.resuming = setTimeout(() => {
+      if (!client.renderer.hasReported) session.end();
+    }, this.#options.clientResumeMs ?? CLIENT_RESUME_MS);
+    client.resuming.unref();
   }
 
   /** A window no longer lets itself be played on. One that isn't there is no error. */
@@ -339,8 +377,10 @@ export class PlaybackService {
   }
 
   #removeClient(entry: Entry): void {
-    if (entry.client?.removal) clearTimeout(entry.client.removal);
+    clearTimeout(entry.client?.removal);
+    clearTimeout(entry.client?.resuming);
     entry.session.dispose();
+    this.#options.saved?.delete(entry.target.id);
     entry.client?.renderer.dispose();
     this.#entries.delete(entry.target.id);
     logger.info(`A JSMusicDB window is no longer played on: ${entry.target.name} (${entry.target.id})`);
@@ -363,7 +403,8 @@ export class PlaybackService {
     this.#unwatch = undefined;
     this.#stopSweep();
     for (const entry of this.#entries.values()) {
-      if (entry.client?.removal) clearTimeout(entry.client.removal);
+      clearTimeout(entry.client?.removal);
+      clearTimeout(entry.client?.resuming);
       entry.session.dispose();
       entry.client?.renderer.dispose();
     }
@@ -610,6 +651,7 @@ export const remotePlaybackEnabled = (): boolean => process.env.REMOTE_PLAYBACK 
 
 export function getPlaybackService(): PlaybackService {
   service ??= new PlaybackService({
+    saved: savedSessionsFile(),
     discover: discoverAll,
     watch: watchDlna,
     publish: (event, data, targetId, account) => void publishSse(event, data, account, targetId),

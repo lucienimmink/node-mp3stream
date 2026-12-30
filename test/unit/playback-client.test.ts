@@ -12,6 +12,8 @@ writeFileSync(path.join(root, "Opeth", "02 Bleak.flac"), "media");
 process.env.MUSICPATH = root;
 
 const { PlaybackService } = await import("../../src/playback/service.ts");
+const { savedSessionsFile } = await import("../../src/playback/savedSessions.ts");
+type SavedSessions = ReturnType<typeof savedSessionsFile>;
 const { PlaybackError } = await import("../../src/playback/errors.ts");
 type Command = { requestId: string; type: string; mode?: string; from?: string; fromTargetId?: string; playlist?: { name?: string; trackIds: string[]; index: number }; mediaPath?: string; trackId?: string; positionMs?: number; autoplay?: boolean; next?: string[]; segment?: { startMs: number; endMs?: number }; sound?: object };
 
@@ -25,7 +27,7 @@ const track = (file: string, id: string, extra: object = {}) => ({
 });
 
 /** A service with one window of account "anna", whose stream is open while `open` is. */
-function setup(options: { remoteError?: "QUEUE_CHANGED" | "MEDIA_NOT_FOUND"; answer?: boolean; answerMs?: number; graceMs?: number; now?: () => number } = {}) {
+function setup(options: { remoteError?: "QUEUE_CHANGED" | "MEDIA_NOT_FOUND"; answer?: boolean; answerMs?: number; graceMs?: number; resumeMs?: number; saved?: SavedSessions; now?: () => number } = {}) {
   const commands: Command[] = [];
   const remotes: any[] = [];
   const events: { event: string; data: any; targetId?: string; account?: string }[] = [];
@@ -39,6 +41,8 @@ function setup(options: { remoteError?: "QUEUE_CHANGED" | "MEDIA_NOT_FOUND"; ans
     clientGraceMs: options.graceMs ?? 50,
     clientAnswerMs: options.answerMs ?? 200,
     ...(options.now && { now: options.now }),
+    ...(options.saved && { saved: options.saved }),
+    ...(options.resumeMs && { clientResumeMs: options.resumeMs }),
     clients: {
       has: (clientId, account) => streams.open && clientId === CLIENT && account === "anna",
       send: (clientId, account, event, data) => {
@@ -490,4 +494,71 @@ test("following leaves a session of Play on alone", async () => {
   assert.equal(session.state().trackId, "t1");
   assert.ok(!events.some((event) => event.event === "playback.ended"));
   service.stop();
+});
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A window plays, and the server restarts: a new service, that knows only what is in the file. */
+async function restarted(name: string, options: Parameters<typeof setup>[0] = {}) {
+  const file = path.join(root, `${name}.json`);
+  const before = setup({ saved: savedSessionsFile(file) });
+  await register(before.service);
+  const { mediaId } = await before.service.session(TARGET, "anna").load({
+    ...track("01 The Leper Affinity.flac", "t1"),
+    next: [track("02 Bleak.flac", "t2")],
+    positionMs: 5000,
+  });
+  before.service.reportClient("anna", CLIENT, { state: { transport: "playing", trackId: "t1", positionMs: 5000, durationMs: 60_000 } });
+  await sleep(60);
+  before.service.stop();
+  return { file, mediaId, ...setup({ saved: savedSessionsFile(file), ...options }) };
+}
+
+test("a window that plays on while the server restarts is followed again", async () => {
+  const { service, events, commands, mediaId } = await restarted("follow");
+  await register(service);
+  const session = service.session(TARGET, "anna");
+  const state = session.state();
+  assert.deepEqual([state.transport, state.trackId, state.mediaId], ["playing", "t1", mediaId]);
+  assert.ok((state.positionMs ?? 0) >= 5000 && (state.positionMs ?? 0) < 8000, String(state.positionMs));
+  // the music wasn't touched
+  assert.deepEqual(commands, []);
+  await sleep(60);
+  assert.ok(events.some(({ event, data }) => event === "playback.position" && data.mediaId === mediaId));
+
+  // and on to the next track, by itself
+  service.reportClient("anna", CLIENT, { state: { transport: "playing", trackId: "t2", positionMs: 100, durationMs: 60_000 } });
+  await sleep(60);
+  assert.ok(events.some(({ event, data }) => event === "playback.ended" && data.mediaId === mediaId));
+  assert.equal(session.state().trackId, "t2");
+  assert.deepEqual(session.log().map((entry) => entry.trackId), ["t1"]);
+  service.stop();
+});
+
+test("a window that restarted with the server plays nothing any more", async () => {
+  const { service, file } = await restarted("both", { resumeMs: 40 });
+  await register(service);
+  assert.equal(service.session(TARGET, "anna").state().transport, "playing");
+  await sleep(80);
+  assert.equal(service.session(TARGET, "anna").state().transport, "stopped");
+  service.stop();
+  assert.equal(savedSessionsFile(file).get(TARGET)?.snapshot.current, undefined);
+});
+
+test("what played is kept for the window's account only, and not after the window went", async () => {
+  const { service, file } = await restarted("account");
+  assert.equal(savedSessionsFile(file).get(TARGET)?.account, "anna");
+  await register(service);
+  service.unregisterClient("anna", CLIENT);
+  assert.equal(savedSessionsFile(file).get(TARGET), undefined);
+  await register(service);
+  assert.equal(service.session(TARGET, "anna").state().transport, "idle");
+  service.stop();
+});
+
+test("what played long ago, or a broken file, is nothing to go on with", async () => {
+  const { file } = await restarted("old");
+  assert.equal(savedSessionsFile(file, () => Date.now() + 25 * 60 * 60 * 1000).get(TARGET), undefined);
+  writeFileSync(file, "{");
+  assert.equal(savedSessionsFile(file).get(TARGET), undefined);
 });

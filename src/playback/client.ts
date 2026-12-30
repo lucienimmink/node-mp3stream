@@ -44,6 +44,7 @@ export class ClientRenderer implements Renderer {
   /** The window's last report, and when it came. */
   #state: ClientReport["state"] = { transport: "idle" };
   #reportedAt = 0;
+  #reported = false;
   /** Where the track starts in the file: the window counts in the track. */
   #startMs = 0;
   /** The name of the window that sent the last command, for the pill. */
@@ -56,6 +57,19 @@ export class ClientRenderer implements Renderer {
     this.#now = options.now ?? Date.now;
     this.capabilities = options.capabilities;
     this.#formats = options.formats;
+  }
+
+  /** Whether the window said what it does since it registered. */
+  get hasReported(): boolean {
+    return this.#reported;
+  }
+
+  /** After a restart of the server: what the window did then, until it reports. */
+  resume(state: ClientReport["state"], at: number, startMs: number): void {
+    if (this.#reported) return;
+    this.#state = { ...state };
+    this.#reportedAt = at;
+    this.#startMs = startMs;
   }
 
   setFormats(formats: string[] | undefined): void {
@@ -158,6 +172,7 @@ export class ClientRenderer implements Renderer {
     if (!report.requestId?.startsWith(REMOTE_PREFIX)) {
       this.#state = { ...report.state };
       this.#reportedAt = this.#now();
+      this.#reported = true;
     }
     if (report.requestId === undefined) return;
     const pending = this.#pending.get(report.requestId);

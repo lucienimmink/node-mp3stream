@@ -23,6 +23,8 @@ const LOG_KEPT_MS = 24 * 60 * 60 * 1000;
 /** A device that stops this close to the end has finished the track; further off, someone stopped it. */
 const END_MARGIN_MS = 4000;
 const FAILURES_BEFORE_ERROR = 3;
+/** A position this far from where it was to be is a seek, or a stall: it is kept again. */
+const DRIFT_MS = 2000;
 
 export interface SessionOptions {
   targetId: string;
@@ -40,6 +42,18 @@ export interface SessionOptions {
   publicArtUrl?: (metadata: QueueItem["metadata"]) => Promise<string | undefined>;
   pollMs?: number;
   now?: () => number;
+  /** Keeps what plays for after a restart; undefined when there is nothing to keep. */
+  save?: (snapshot: SessionSnapshot | undefined) => void;
+}
+
+/** What a session needs to go on after the server restarted. */
+export interface SessionSnapshot {
+  savedAt: number;
+  state: PlaybackState;
+  current?: Pick<Current, "item" | "mediaId" | "seenPlaying" | "startedAt" | "playedMs" | "durationMs">;
+  next: QueueItem[];
+  sound?: Sound;
+  log: LogEntry[];
 }
 
 interface Current {
@@ -75,6 +89,8 @@ export class PlaybackSession {
   #timer: NodeJS.Timeout | undefined;
   #ticking = false;
   #failures = 0;
+  /** Where it was when it was last kept, and when that was. */
+  #kept: { positionMs: number; at: number } | undefined;
 
   constructor(options: SessionOptions) {
     this.#options = options;
@@ -98,11 +114,70 @@ export class PlaybackSession {
     return this.#log.filter((entry) => Date.parse(entry.startedAt) > after);
   }
 
+  /** Keeps what plays: it changed. */
+  #keep(): void {
+    if (!this.#options.save) return;
+    const current = this.#current;
+    const savedAt = this.#now();
+    this.#kept = { positionMs: this.#state.positionMs ?? 0, at: savedAt };
+    if (!current && !this.#log.length) return this.#options.save(undefined);
+    this.#options.save({
+      savedAt,
+      state: { ...this.#state },
+      ...(current && {
+        current: {
+          item: current.item,
+          mediaId: current.mediaId,
+          seenPlaying: current.seenPlaying,
+          ...(current.startedAt !== undefined && { startedAt: current.startedAt }),
+          playedMs: current.playedMs,
+          ...(current.durationMs !== undefined && { durationMs: current.durationMs }),
+        },
+      }),
+      next: this.#next,
+      ...(this.#sound !== undefined && { sound: this.#sound }),
+      log: this.#log,
+    });
+  }
+
+  /**
+   * Goes on after a restart of the server: the renderer played on meanwhile.
+   * The media keeps its id, by which the window that controls it knows it.
+   * False when nothing played, or its file is gone.
+   */
+  async restore(snapshot: SessionSnapshot): Promise<boolean> {
+    this.#log = [...snapshot.log];
+    const { current } = snapshot;
+    if (!current) return false;
+    const { startMs = 0, endMs } = current.item.source.segment ?? {};
+    let media: { id: string; token: string };
+    try {
+      media = await this.#options.createMedia(current.item.source.path);
+    } catch {
+      return false;
+    }
+    const played = snapshot.state.transport === "playing" ? this.#now() - snapshot.savedAt : 0;
+    const left = Math.max(0, (current.durationMs ?? Infinity) - (snapshot.state.positionMs ?? 0));
+    this.#current = {
+      ...current,
+      token: media.token,
+      startMs,
+      ...(endMs !== undefined && { endMs }),
+      playedMs: current.playedMs + Math.min(played, left),
+    };
+    this.#next = [...snapshot.next];
+    this.#sound = snapshot.sound;
+    this.#setState({ ...snapshot.state, positionMs: (snapshot.state.positionMs ?? 0) + Math.min(played, left) }, true);
+    this.#startPolling();
+    return true;
+  }
+
   async load(request: LoadRequest): Promise<LoadResponse> {
     const next = request.next ?? [];
     this.#checkFormats([request, ...next]);
     await this.#start({ source: request.source, metadata: request.metadata }, request.positionMs ?? 0, request.autoplay ?? true, next, request.sound, request.playlist);
     this.#next = [...next];
+    this.#keep();
     return { targetId: this.#options.targetId, mediaId: this.#current?.mediaId ?? "", state: this.#state.transport };
   }
 
@@ -110,6 +185,7 @@ export class PlaybackSession {
     this.#checkFormats(next);
     this.#next = [...next];
     if (!this.#current) return;
+    this.#keep();
     // the screen is a nicety: a device that misses it plays on all the same
     this.#renderer.setNext?.(nextTrack(next[0])).catch(() => {});
     // one that moves on by itself does so from the newest list; else the server loads it
@@ -124,6 +200,7 @@ export class PlaybackSession {
     }
     if (!this.#current) return;
     this.#sound = sound;
+    this.#keep();
     await renderer.setSound(sound);
   }
 
@@ -178,15 +255,16 @@ export class PlaybackSession {
    * The device took the music over, as a JSMusicDB window does with its ×:
    * the session ends without stopping it, and says why.
    */
-  end(reason: "TAKEN_OVER"): void {
+  end(reason?: "TAKEN_OVER"): void {
     this.#stopPolling();
     this.#finishCurrent();
     this.#current = undefined;
     this.#next = [];
     this.#setState({ transport: "stopped" }, false);
-    this.#options.publish("playback.state", { transport: "stopped", reason });
+    this.#options.publish("playback.state", { transport: "stopped", ...(reason && { reason }) });
   }
 
+  /** The server stops: what is kept stays, for when it is back. */
   dispose(): void {
     this.#stopPolling();
     this.#finishCurrent();
@@ -401,8 +479,11 @@ export class PlaybackSession {
    */
   async #followed(trackId: string): Promise<boolean> {
     const current = this.#current;
-    const next = this.#next[0];
-    if (!current || trackId === current.item.metadata.id || next?.metadata.id !== trackId) return false;
+    if (!current || trackId === current.item.metadata.id) return false;
+    // further on than the next one, when the server was away for more than a track
+    const index = this.#next.findIndex((item) => item.metadata.id === trackId);
+    const next = this.#next[index];
+    if (!next) return false;
     let media: { id: string; token: string };
     try {
       media = await this.#options.createMedia(next.source.path);
@@ -411,7 +492,7 @@ export class PlaybackSession {
     }
     this.#finishCurrent();
     this.#options.publish("playback.ended", { mediaId: current.mediaId, trackId: current.item.metadata.id });
-    this.#next.shift();
+    this.#next.splice(0, index + 1);
     const startMs = next.source.segment?.startMs ?? 0;
     const endMs = next.source.segment?.endMs;
     const durationMs = endMs !== undefined ? endMs - startMs : next.metadata.durationMs;
@@ -470,7 +551,11 @@ export class PlaybackSession {
       delete state.durationMs;
     }
     this.#state = state;
-    const changed = announce ?? (before.transport !== state.transport || before.mediaId !== state.mediaId);
+    const isOther = before.transport !== state.transport || before.mediaId !== state.mediaId;
+    const kept = this.#kept;
+    const expected = kept && kept.positionMs + (state.transport === "playing" ? this.#now() - kept.at : 0);
+    if (isOther || (current && Math.abs((state.positionMs ?? 0) - (expected ?? 0)) > DRIFT_MS)) this.#keep();
+    const changed = announce ?? isOther;
     if (!changed) return;
     this.#options.publish("playback.state", {
       transport: state.transport,
