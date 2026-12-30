@@ -138,3 +138,8 @@ which keeps images for several platforms, and QEMU to run the other platform's
 build steps: `docker run --privileged --rm tonistiigi/binfmt --install arm64`.
 To build only for your own machine:
 `docker build -t jsmusicdb/node-mp3stream:latest .`
+
+The packages are installed in a build step of their own, without those for
+development, and are one layer of the image. A release that changes only the
+server itself keeps that layer, so an update downloads about 1 MB. pnpm is in
+the image for the commands, such as `pnpm users`.

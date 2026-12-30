@@ -1,7 +1,7 @@
 .github
 .git
 .vscode
-node_modules
+**/node_modules
 logs
 public
 data
