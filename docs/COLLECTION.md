@@ -6,8 +6,12 @@
 
 [scanner.py](https://github.com/lucienimmink/scanner.py) 3 writes the
 collection to `MUSICDB` as `node-music.v2.json`, in format 2; the server
-serves it as `/data/node-music.v2.json`, with `Cache-Control: public,
-max-age=0`. JSMusicDB's previous major reads `node-music.json` and shows
+serves it as `/data/node-music.v2.json`, with `Cache-Control: private,
+max-age=0`. It names every file in your library, so it needs the token of a
+signed-in account, as the API does; without one the answer is a 401. An app has
+to send it: JSMusicDB does from 5.14.1 on, and the player for a DAC always did.
+Album art in `/data/cache` stays open to everyone, as devices that play music
+fetch it too. JSMusicDB's previous major reads `node-music.json` and shows
 "music data file not found" with this version. On start, the server removes
 the `node-music.json` an earlier scanner left once `node-music.v2.json`
 exists, so an old client gets a 404 and not an old collection.

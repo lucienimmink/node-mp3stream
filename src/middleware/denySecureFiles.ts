@@ -51,31 +51,42 @@ function samePath(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
-export async function isSecurePath(requestPath: string): Promise<boolean> {
+/**
+ * Whether a request path leads to one of these files, or into one of these
+ * directories, whatever way it is written. True as well for one that cannot be read.
+ */
+async function leadsTo(requestPath: string, roots: string[], files: string[]): Promise<boolean> {
   const candidate = resolveRequestPath(publicRoot, requestPath);
   if (candidate === null) return true;
-  if (deniedRoots.some((root) => isInside(candidate, root))) return true;
-  if (deniedFiles.some((file) => samePath(candidate, file))) return true;
+  if (roots.some((root) => isInside(candidate, root))) return true;
+  if (files.some((file) => samePath(candidate, file))) return true;
 
-  // A symlink elsewhere under public/ must not expose a denied directory either.
+  // A symlink elsewhere under public/ must not expose it either.
   const realCandidate = await realpathOrNull(candidate);
   if (realCandidate === null) return false;
-  for (const root of deniedRoots) {
+  for (const root of roots) {
     if (isInside(realCandidate, await realDeniedPath(root))) return true;
   }
-  for (const file of deniedFiles) {
+  for (const file of files) {
     if (samePath(realCandidate, await realDeniedPath(file))) return true;
   }
   return false;
 }
 
-export async function denySecureFiles(c: Context, next: Next) {
-  const requestPath = c.req.path;
+/** As leadsTo, also for the file that is served for an artwork address with a version in it. */
+export async function reaches(
+  requestPath: string,
+  { roots = [], files = [] }: { roots?: string[]; files?: string[] }
+): Promise<boolean> {
   const filePath = withoutArtworkVersion(requestPath);
-  if (
-    (await isSecurePath(requestPath)) ||
-    (filePath !== requestPath && (await isSecurePath(filePath)))
-  ) {
+  return (
+    (await leadsTo(requestPath, roots, files)) ||
+    (filePath !== requestPath && (await leadsTo(filePath, roots, files)))
+  );
+}
+
+export async function denySecureFiles(c: Context, next: Next) {
+  if (await reaches(c.req.path, { roots: deniedRoots, files: deniedFiles })) {
     logger.warn(
       `Blocked HTTP access to secure files: method=${c.req.method} path=${forLog(c.req.path)} ` +
       `ip=${forLog(socketAddress(c))} forwardedFor=${forLog(c.req.header("x-forwarded-for"))} ` +

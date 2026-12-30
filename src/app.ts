@@ -4,6 +4,7 @@ import pkg from "../package.json" with { type: "json" };
 import { withoutArtworkVersion } from "./library/artwork.ts";
 import { cacheStaticFiles, revalidate } from "./middleware/cacheHeaders.ts";
 import { collection } from "./middleware/collection.ts";
+import { protectCollection } from "./middleware/collectionAccess.ts";
 import { cors } from "./middleware/cors.ts";
 import { denySecureFiles } from "./middleware/denySecureFiles.ts";
 import { errorResponse } from "./middleware/errorHandler.ts";
@@ -26,6 +27,7 @@ app.use("*", denySecureFiles);
 app.use("*", rejectLegacyJwt);
 app.use("*", cors);
 app.use("*", revalidate);
+app.use("*", protectCollection);
 
 app.onError((error, c) => errorResponse(error, c));
 

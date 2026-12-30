@@ -257,10 +257,39 @@ test("static artwork and JSON files have appropriate cache headers", async () =>
         Date.now() + 364 * 24 * 60 * 60 * 1000
     );
 
-    const jsonResponse = await app.request("/data/node-music.v2.json");
-    assert.equal(jsonResponse.status, 200);
-    assert.equal(jsonResponse.headers.get("Cache-Control"), "public, max-age=0");
-    assert.ok(jsonResponse.headers.has("Expires"));
+    const token = await jwt.generateJwt({ name: "test-user" });
+    for (const collectionPath of [
+      "/data/node-music.v2.json",
+      "/data/node%2Dmusic.v2.json",
+      "/data/./node-music.v2.json",
+      "/data/cache/../node-music.v2.json",
+      "/data/cache/%2e%2e/node-music.v2.json",
+      "/%64ata/node-music.v2.json",
+    ]) {
+      for (const init of [
+        {},
+        { method: "HEAD" },
+        { headers: { Range: "bytes=0-0" } },
+        { headers: { "If-None-Match": "*" } },
+        { headers: { Authorization: "Bearer not-a-token" } },
+      ]) {
+        const refused = await app.request(collectionPath, init);
+        assert.equal(refused.status, 401, `${collectionPath} ${JSON.stringify(init)}`);
+        assert.equal(refused.headers.get("Access-Control-Allow-Origin"), "*");
+        assert.equal(refused.headers.get("ETag"), null);
+      }
+      const jsonResponse = await app.request(collectionPath, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(jsonResponse.status, 200, collectionPath);
+      assert.equal(jsonResponse.headers.get("Cache-Control"), "private, max-age=0");
+    }
+    // a token in the address ends up in logs
+    assert.equal((await app.request(`/data/node-music.v2.json?jwt=${token}`)).status, 401);
+    // what an app on another site asks first
+    const preflight = await app.request("/data/node-music.v2.json", { method: "OPTIONS" });
+    assert.equal(preflight.status, 200);
+    assert.match(preflight.headers.get("Access-Control-Allow-Headers") ?? "", /Authorization/);
 
     const progressResponse = await app.request("/data/progress.txt");
     assert.equal(progressResponse.status, 200);
