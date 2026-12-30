@@ -17,6 +17,8 @@ export interface LibraryScanProgress {
 
 const logger = createLogger("rescan");
 const scannerFile = path.resolve("./node_modules/scanner.py/scanner.py");
+/** The scanner writes its scanner.log where it runs: any user may write here, also in the container. */
+const scannerDirectory = path.resolve("./logs");
 const progressEvent = "library.scan-progress";
 const pollIntervalMs = 1000;
 /** scanner.py's exit code when another scan holds its lock (EX_TEMPFAIL). */
@@ -34,8 +36,10 @@ export interface ScanRuntime {
 
 const defaultRuntime: ScanRuntime = {
   checkPython,
-  spawnScanner: (executable, args) =>
-    spawn(executable, args, { stdio: ["ignore", "pipe", "pipe"] }),
+  spawnScanner: (executable, args) => {
+    mkdirSync(scannerDirectory, { recursive: true });
+    return spawn(executable, args, { cwd: scannerDirectory, stdio: ["ignore", "pipe", "pipe"] });
+  },
 };
 
 /** A scan of the library (no folders), of some folders, or a MusicBrainz lookup without a scan. */
@@ -333,7 +337,7 @@ export async function startMusicBrainzLookup(runtime: ScanRuntime = defaultRunti
 
 function scannerArguments(work: Work, musicPath: string, databasePath: string): string[] {
   // the web services turned off in the lookup's settings
-  const base = [scannerFile, musicPath, "--destpath", databasePath, ...skipArguments()];
+  const base = [scannerFile, path.resolve(musicPath), "--destpath", path.resolve(databasePath), ...skipArguments()];
   if (work.kind === "lookup") return [...base, "--lookup-only"];
   return [...base, ...(work.folders ?? []).flatMap((folder) => ["--only", folder])];
 }
@@ -345,9 +349,11 @@ async function run(runtime: ScanRuntime, work: Work): Promise<void> {
     throw new Error(`MUSICPATH (${musicPath || "not set"}) and MUSICDB (${databasePath || "not set"}) must be configured before scanning`);
   }
 
-  const python =
-    process.env.PYTHON_EXECUTABLE ||
-    (process.platform === "win32" ? "python" : "python3");
+  const configured = process.env.PYTHON_EXECUTABLE;
+  // a path, not a name to look up: the scanner runs in another folder
+  const python = configured
+    ? /[\\/]/.test(configured) ? path.resolve(configured) : configured
+    : process.platform === "win32" ? "python" : "python3";
 
   try {
     await runtime.checkPython(python);
