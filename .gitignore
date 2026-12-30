@@ -22,6 +22,7 @@ public/*
 .vscode
 .env
 .env.docker
+compose.yaml
 
 progress.txt
 node-music.json

@@ -15,6 +15,7 @@ data
 .public-key.json
 *.log
 Dockerfile
+compose*.yaml
 LICENCE
 README.md
 scanner.logs

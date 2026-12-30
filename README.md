@@ -44,7 +44,7 @@ then
 ## Configuration
 
 Settings are read from `.env` in the project folder, or from the environment.
-In Docker, pass them with `--env-file` (see [Docker](#docker));
+In Docker they come from `.env.docker` (see [Docker](#docker));
 [.env.docker.example](.env.docker.example) lists them all.
 
 **Server and collection**
@@ -262,8 +262,9 @@ The network has to let the devices in:
   `255.255.255.0`, action Allow. Move the rule above any rule that denies
   everything, because DSM checks rules from top to bottom.
 - **Docker:** finding devices uses multicast, which doesn't cross Docker's
-  default bridge network. Run the container with `--network host` (in place
-  of `-p 16882:16882`), and set `RENDERER_BASE_URL` to the host's address.
+  default bridge network. Use `network_mode: host` in Docker Compose, as in
+  [compose.example.yaml](compose.example.yaml), or `docker run --network host`
+  (in place of `-p 16882:16882`), and set `RENDERER_BASE_URL` to the host's address.
 
 Cast devices whose volume is fixed, such as a TV streamer, report no volume
 control; their volume is the TV's.
@@ -333,84 +334,114 @@ HTTP from the server's port.
 
 ## Docker
 
-Included is a dockerfile to create and run a containerized version of node-mp3stream.
-
-Create the settings for the container, and change them where needed:
-`cp .env.docker.example .env.docker`
-
-The settings stay out of the image: the container gets them when it starts,
-with `--env-file .env.docker` (as `pnpm run docker:run` does). On a NAS or
-with Docker Compose, give the container the same file as its environment
-(`env_file:` in Compose). The image can then be published without the
-settings, such as tokens for OpenTelemetry. Earlier images had `.env.docker`
-inside them.
-
 The published image, `jsmusicdb/node-mp3stream:latest`, is for Intel and AMD
 (`linux/amd64`) and for 64-bit ARM (`linux/arm64`), such as many NASes and a
 Raspberry Pi 3 or newer with a 64-bit system. Docker picks the right one by
 itself. There is none for 32-bit ARM, as Node.js no longer has an image for it.
 
-Build the container by issuing the command
-`pnpm run docker:build`
+### Docker Compose
 
-That builds both, and `pnpm run docker:push` publishes them under the one name.
-It needs Docker's containerd image store, which keeps images for several
-platforms, and QEMU to run the other platform's build steps:
-`docker run --privileged --rm tonistiigi/binfmt --install arm64`. To build only
-for your own machine: `docker build -t jsmusicdb/node-mp3stream:latest .`
+This is the recommended way. In a new folder, put
+[compose.example.yaml](compose.example.yaml) as `compose.yaml` and
+[.env.docker.example](.env.docker.example) as `.env.docker`, and make the folder
+for the data:
 
-To run it deamonized
-`pnpm run docker:run`
-Please refer to the `package.json` to alter settings like the port and music volume.
-To play on devices on your network, run the container with `--network host`;
-see [Remote playback](#remote-playback).
+```sh
+mkdir data
+chmod 600 .env.docker
+```
 
-Then add your first account inside the running container:
-`docker exec -it <container> pnpm users add <name>`
+Then change two things in `compose.yaml`: the path to your music, and `user`,
+the numbers `id -u` and `id -g` show. The other settings are in `.env.docker`.
+Put a value with a `$` or a `#` in it between single quotes. Start the server,
+and add your first account:
+
+```sh
+docker compose up -d
+docker compose exec node-mp3stream pnpm users add <name>
+```
+
+| To                        | Run                                             |
+| ------------------------- | ----------------------------------------------- |
+| update                    | `docker compose pull && docker compose up -d`   |
+| use changed settings      | `docker compose up -d` (a restart is not enough) |
+| see the log               | `docker compose logs -f`                        |
+| stop and remove it        | `docker compose down`; the data stays           |
+
+Your accounts, keys, plugins and collection are in `data`: that is the folder
+to back up.
 
 ### Without root
 
-The container runs as root unless you give it another user, which is safer. Take
-one that can read the music, and write the data folder (and the music folder, for
-uploads). `id <user>` shows its numbers, such as `1026` and `100` for the first
-user of a Synology NAS. In Docker Compose:
+The `user` in `compose.yaml` keeps the server from running as root. It must be
+able to read the music, and to write the data folder (and the music folder, for
+uploads). The container has only the group you give there, not the user's other
+groups. A volume you mount at `/app/logs` must be writable for the user too.
 
-```yaml
-user: "<uid>:<gid>"
-cap_drop: [ALL]
-security_opt: ["no-new-privileges:true"]
-```
+If the container ran as root before, stop it and give the data to the user
+first: `sudo chown -R <uid>:<gid> <data folder>`.
 
-With `docker run` that is `--user <uid>:<gid> --cap-drop ALL --security-opt
-no-new-privileges`. The container has only the group you give here, not the
-user's other groups. A volume you mount at `/app/logs` must be writable for the
-user too, and so must a data folder that an earlier container filled as root.
+With `docker run` the same is `--user <uid>:<gid> --cap-drop ALL --security-opt
+no-new-privileges`. An image run without a user runs as root.
 
-### volumes
+### Synology
 
-Create named volume that you mount, for example:
+- Put the folder under `docker`, such as `/volume1/docker/jsmusicdb`. In
+  Container Manager, choose Project → Create, pick that folder and use the
+  `compose.yaml` in it. A project started from the command line works too, but
+  is not listed there.
+- `id <user>` over SSH shows the numbers for `user`; `1026` and `100` are the
+  first user's.
+- Shared folders have their own access rules, which can let every user of the
+  NAS read a new file. `chmod 600 .env.docker` and `chmod 700 data/secure` keep
+  your tokens, keys and accounts to the owner. If the project can't read
+  `.env.docker`, make root its owner.
+- A user who may write only as a member of `administrators` can't do so in the
+  container. Give the user itself the right, or make it the owner.
 
-```yaml
+### docker run
+
+Create the settings with `cp .env.docker.example .env.docker`, and change them
+where needed. They stay out of the image: the container gets them when it
+starts. Earlier images had `.env.docker` inside them.
+
+`pnpm run docker:run` starts the server with those settings; see `package.json`
+for the port and the volumes. To play on devices on your network, run the
+container with `--network host`; see [Remote playback](#remote-playback). Then
+add your first account:
+`docker exec -it <container> pnpm users add <name>`
+
+It uses two named volumes, `music-share` for the music and `jsmusicdb-data` for
+the data. For music on another computer:
+
+```sh
 docker volume create \
 --driver local \
 --opt type=cifs \
---opt device=//<network-device-ip-folder> \
---opt o=user=<your-user>,password=<your-pw> \
-<volume-name>
+--opt device=//<address>/<folder> \
+--opt o=username=<your-user>,password=<your-password> \
+music-share
 ```
 
-where `<volume-name>` should be `music-share`, if you mount a local folder it looks like this:
+For a local folder:
 
-```yaml
+```sh
 docker volume create \
---driver local \ 
+--driver local \
 --opt type=none \
---opt device=//c/Users/<user name>/... \
+--opt device=/path/to/your/music \
 --opt o=bind \
-<volume-name>
+music-share
 ```
 
-Do this for both `music-share` and `data` and afterward just run `pnpm run docker:run`; happy streaming!
+### Build the image
+
+`pnpm run docker:build` builds it for both platforms, and `pnpm run docker:push`
+publishes them under the one name. That needs Docker's containerd image store,
+which keeps images for several platforms, and QEMU to run the other platform's
+build steps: `docker run --privileged --rm tonistiigi/binfmt --install arm64`.
+To build only for your own machine:
+`docker build -t jsmusicdb/node-mp3stream:latest .`
 
 ## Logs and telemetry
 
@@ -420,7 +451,7 @@ in `/app/logs`; mount a volume there to keep them when the container is replaced
 
 It can also send its traces and logs to [Grafana LGTM](https://github.com/grafana/docker-otel-lgtm),
 or any other OpenTelemetry collector that accepts OTLP over HTTP. Set its
-address in `.env`, or with `-e` in Docker:
+address in `.env`, or in `.env.docker` for Docker:
 
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT=http://192.168.1.10:4318

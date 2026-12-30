@@ -1,0 +1,21 @@
+# The server in Docker Compose. Copy this file to compose.yaml, and
+# .env.docker.example to .env.docker, change them, and run `docker compose up -d`.
+
+services:
+  node-mp3stream:
+    image: jsmusicdb/node-mp3stream:latest
+    container_name: node-mp3stream
+    restart: unless-stopped
+    # Lets the server find TVs and speakers on your network. Without it, or with
+    # Docker Desktop, use this instead:
+    # ports: ["16882:16882"]
+    network_mode: host
+    # Who the server runs as, never root: `id -u` and `id -g` show your numbers.
+    # This user reads the music, and writes ./data (and the music, for uploads).
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file: .env.docker
+    volumes:
+      - ./data:/app/public/data
+      - /path/to/your/music:/mnt/music
