@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "8.11.0",
+    "version": "8.12.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -120,6 +120,30 @@
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
+          "429": {
+            "description": "Too many failed sign-ins from this address, or to this account.\nThe answer is the same whether or not the account exists.\n",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before the next sign-in.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "TOO_MANY_SIGN_INS",
+                    "message": "Too many failed sign-ins. Try again later."
+                  }
+                }
+              }
+            }
+          },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
@@ -172,6 +196,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
