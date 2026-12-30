@@ -21,6 +21,8 @@ const scannerFile = path.resolve("./node_modules/scanner.py/scanner.py");
 const scannerDirectory = path.resolve("./logs");
 const progressEvent = "library.scan-progress";
 const pollIntervalMs = 1000;
+/** The scanner writes its progress at least this often, with room for a slow file or lookup. */
+const progressFreshMs = 5 * 60_000;
 /** scanner.py's exit code when another scan holds its lock (EX_TEMPFAIL). */
 const exitLocked = 75;
 const lookupPrefix = "lookup:";
@@ -180,6 +182,14 @@ function readProgressValue(): string | undefined {
   return readFileSync(progressFile, "utf8").trim();
 }
 
+function progressIsFresh(): boolean {
+  try {
+    return Date.now() - statSync(getProgressFile()).mtimeMs < progressFreshMs;
+  } catch {
+    return false;
+  }
+}
+
 /** `lookup:42` is the lookup's progress, as a number; anything else the scan's, as written. */
 function parseProgress(text: string): { lookup: boolean; progress: string | number } {
   if (!text.startsWith(lookupPrefix)) return { lookup: false, progress: text || 0 };
@@ -209,6 +219,8 @@ export function getLibraryScanProgress(): LibraryScanProgress {
 
   if (text === undefined) return { status: scanStatus === "error" ? "error" : "ready" };
   const { lookup, progress } = parseProgress(text);
+  // a scan this server didn't start keeps the file fresh; an old one was left by a scan that failed or was stopped
+  if (scanStatus === undefined && text !== "100" && !progressIsFresh()) return { status: "ready" };
   const status = scanStatus ?? (text === "100" ? "ready" : lookup ? "looking-up" : "scanning");
   return { progress, status };
 }

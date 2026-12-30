@@ -12,6 +12,28 @@ import {
   type ScanRuntime,
 } from "../../src/library/scan.ts";
 
+test("the progress a failed scan left before a restart is not a scan that runs", () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-scan-"));
+  const previousMusicDb = process.env.MUSICDB;
+  process.env.MUSICDB = directory;
+  const file = path.join(directory, "progress.txt");
+  try {
+    // a scan started outside the server writes it now
+    writeFileSync(file, "42");
+    assert.deepEqual(getLibraryScanProgress(), { progress: "42", status: "scanning" });
+    const before = new Date(Date.now() - 6 * 60_000);
+    for (const left of ["0", "42", "lookup:10"]) {
+      writeFileSync(file, left);
+      utimesSync(file, before, before);
+      assert.deepEqual(getLibraryScanProgress(), { status: "ready" });
+    }
+  } finally {
+    if (previousMusicDb === undefined) delete process.env.MUSICDB;
+    else process.env.MUSICDB = previousMusicDb;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("library scan starts the scanner and updates progress", async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-scan-"));
   const musicPath = path.join(directory, "music");
