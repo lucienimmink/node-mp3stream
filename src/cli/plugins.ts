@@ -22,9 +22,18 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+/** In a container the user may have a number only, whichever `--user` it runs as. */
+function username(): string {
+  try {
+    return os.userInfo().username;
+  } catch {
+    return `user ${process.getuid?.() ?? "unknown"}`;
+  }
+}
+
 // The server announces changes and removes replaced versions; this process only changes the files.
 const store = new PluginStore(defaultPluginsRoot(), { retireDelayMs: null });
-const by = `command line (${os.userInfo().username})`;
+const by = `command line (${username()})`;
 const [command, argument] = process.argv.slice(2);
 
 try {
