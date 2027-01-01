@@ -1,9 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { Crypto } from "@peculiar/webcrypto";
 import createLogger from "../platform/logger.ts";
 
-export const crypto = new Crypto();
 export const cryptoAlgorithm = { name: "RSA-OAEP", hash: "SHA-512" } as const;
 
 const logger = createLogger("crypto");

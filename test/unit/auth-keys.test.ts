@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { crypto, cryptoAlgorithm, ensureKeys, keyPaths, readPrivateKey, readPublicKey } from "../../src/auth/keys.ts";
+import { cryptoAlgorithm, ensureKeys, keyPaths, readPrivateKey, readPublicKey } from "../../src/auth/keys.ts";
 
 const withDirectory = async (run: (directory: string) => Promise<void>) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-keys-"));

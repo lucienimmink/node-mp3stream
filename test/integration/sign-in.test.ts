@@ -99,7 +99,7 @@ test("only the server's own user may read the accounts, also those of an earlier
 });
 
 test("sign-ins are logged with their address, never with a password or an unknown name", async (t) => {
-  const { ensureKeys, readPublicKey, crypto, cryptoAlgorithm } = await import("../../src/auth/keys.ts");
+  const { ensureKeys, readPublicKey, cryptoAlgorithm } = await import("../../src/auth/keys.ts");
   await ensureKeys();
   await users.addUser("bert", "right-password", false);
   const key = await crypto.subtle.importKey("jwk", readPublicKey(), cryptoAlgorithm, false, ["encrypt"]);
@@ -139,7 +139,7 @@ test("sign-ins are logged with their address, never with a password or an unknow
 });
 
 test("a real sign-in works, and wrong passwords for one account run out from any address", async () => {
-  const { ensureKeys, readPublicKey, crypto, cryptoAlgorithm } = await import("../../src/auth/keys.ts");
+  const { ensureKeys, readPublicKey, cryptoAlgorithm } = await import("../../src/auth/keys.ts");
   await ensureKeys();
   const key = await crypto.subtle.importKey("jwk", readPublicKey(), cryptoAlgorithm, false, ["encrypt"]);
   const encrypted = async (password: string) =>

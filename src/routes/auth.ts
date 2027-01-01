@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { bearerAuth } from "../middleware/bearerAuth.ts";
 import { validateJsonBody } from "../openapi/validation.ts";
-import { crypto, cryptoAlgorithm, readPrivateKey, readPublicKey } from "../auth/keys.ts";
+import { cryptoAlgorithm, readPrivateKey, readPublicKey } from "../auth/keys.ts";
 import { checkUser, hasUser, sessionVersion } from "../auth/users.ts";
 import { generateJwt } from "../auth/jwt.ts";
 import { SignInLimit } from "../auth/signInLimit.ts";
