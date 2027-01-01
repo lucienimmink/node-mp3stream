@@ -10,27 +10,19 @@ import { removeStaleCollection, resumeLibraryScan } from "./library/scan.ts";
 import createLogger, { localOnly } from "./platform/logger.ts";
 import { getPlaybackService, remotePlaybackEnabled } from "./playback/service.ts";
 import { getPluginStore } from "./plugins/store.ts";
+import { endOnSignal } from "./platform/shutdown.ts";
 import { startTelemetry, stopTelemetry } from "./platform/telemetry.ts";
 import { uploadStore } from "./routes/uploads.ts";
 
 const logger = createLogger("app");
 
-/** Without these handlers the last seconds before a stop would never be sent. */
-function stopTelemetryOnExit() {
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.once(signal, () => {
-      // The handler is gone by now, so the signal ends the process the way it normally does.
-      void stopTelemetry().finally(() => process.kill(process.pid, signal));
-    });
-  }
-}
-
 const startup = () => {
-  const sending = startTelemetry({
+  // Without this the last seconds of telemetry before a stop would never be sent.
+  endOnSignal(stopTelemetry);
+  startTelemetry({
     info: (message) => logger.info(message),
     localWarning: (message) => logger.warn(message, localOnly),
   });
-  if (sending) stopTelemetryOnExit();
   getJwtSecret();
   migrateUsers();
   const pluginStore = getPluginStore();
