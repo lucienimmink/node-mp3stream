@@ -24,6 +24,18 @@ After signing in, build the music database with `POST /rescan`.
 
 In Docker, put `docker exec -it <container>` in front of each command.
 
+## Passwords
+
+Passwords are kept as Argon2id hashes. Versions up to 9.1.1 used bcrypt: those
+passwords keep working, and get a new hash the next time the account signs in
+with its password. Nobody has to do anything or is signed out. Two things to know:
+
+- A version up to 9.1.1 cannot read the new hashes. If you go back to one, set
+  the passwords again with `pnpm users password <name>`.
+- Update all servers that share `USERS_DB` at the same time.
+
+Checking a password takes 64 MiB of memory for a moment, for one sign-in at a time.
+
 ## Keys and tokens
 
 The JWT signing key is generated and persisted in `public/data/secure/jwt-secret`.

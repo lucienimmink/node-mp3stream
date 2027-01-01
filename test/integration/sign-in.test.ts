@@ -1,9 +1,9 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import nodeCrypto from "node:crypto";
 import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import bcrypt from "bcryptjs";
 
 const directory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-sign-in-"));
 // The sign-in key pair is made in the working folder: here, not in the one of this repository.
@@ -71,11 +71,11 @@ for (const route of ["/authenticate", "/refresh-token"]) {
 
 test("an unknown name takes a password check too, and is always refused", async (t) => {
   await users.addUser("anna", "right", false);
-  const compare = t.mock.method(bcrypt, "compare");
+  const hash = t.mock.method(nodeCrypto, "argon2");
   assert.equal(await users.checkUser("anna", "right"), true);
   assert.equal(await users.checkUser("anna", "wrong"), false);
   assert.equal(await users.checkUser("nobody", "right"), false);
-  assert.equal(compare.mock.callCount(), 3);
+  assert.equal(hash.mock.callCount(), 3);
 });
 
 test("only the server's own user may read the accounts, also those of an earlier version", { skip: process.platform === "win32" }, async () => {

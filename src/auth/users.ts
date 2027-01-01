@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import bcrypt from "bcryptjs";
+import { checkPassword, hashPassword, isOldHash } from "./passwords.ts";
 
 // Lives in the persistent public/data volume; denySecureFiles keeps it unreachable over HTTP.
 const defaultDatabasePath = path.resolve("./public/data/secure/users.db");
@@ -68,16 +68,29 @@ export function migrateUsers(): void {
 
 export async function checkUser(account: string, password: string): Promise<boolean> {
   if (!account || !password) return false;
-  // An unknown name is checked against another account's password, and refused whatever
-  // comes out: answering at once would tell which names exist.
-  const row = withDatabase((database) =>
-    database
-      .prepare("SELECT password, username = ? AS known FROM users ORDER BY known DESC LIMIT 1")
-      .get(account)
-  ) as { password?: unknown; known?: unknown } | undefined;
-  if (typeof row?.password !== "string") return false;
-  const matches = await bcrypt.compare(password, row.password);
-  return matches && row.known === 1;
+  const { stored, anyOldHash } = withDatabase((database) => ({
+    stored: database.prepare("SELECT password FROM users WHERE username = ?").get(account)?.password,
+    anyOldHash: database.prepare("SELECT password FROM users WHERE password LIKE '$2%' LIMIT 1").get()?.password,
+  }));
+  const hash = typeof stored === "string" ? stored : undefined;
+  // Also for an unknown name: answering at once would tell which names exist.
+  const fits = await checkPassword(password, hash, typeof anyOldHash === "string" ? anyOldHash : undefined);
+  if (fits && hash !== undefined && isOldHash(hash)) await replaceOldHash(account, password, hash);
+  return fits;
+}
+
+/** Only at a sign-in is the password known, so that is when an old hash can be replaced. */
+async function replaceOldHash(account: string, password: string, oldHash: string): Promise<void> {
+  try {
+    const hash = await hashPassword(password);
+    // Not when the password was changed meanwhile.
+    withDatabase((database) =>
+      database.prepare("UPDATE users SET password = ? WHERE username = ? AND password = ?").run(hash, account, oldHash)
+    );
+  } catch (error) {
+    // The old hash still works, and the next sign-in tries again.
+    process.emitWarning(`Unable to renew a password hash: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /**
@@ -120,7 +133,7 @@ export function endSessions(account: string): void {
 
 /** Sets another password, and signs the account out on every device. */
 export async function setPassword(account: string, password: string): Promise<void> {
-  const hash = await bcrypt.hash(password, 12);
+  const hash = await hashPassword(password);
   changeAndEndSessions(
     account,
     (database) => database.prepare("UPDATE users SET password = ? WHERE username = ?").run(hash, account).changes !== 0
@@ -170,7 +183,7 @@ export async function addUser(
   mayManagePlugins: boolean,
   mayUpload = false
 ): Promise<void> {
-  const hash = await bcrypt.hash(password, 12);
+  const hash = await hashPassword(password);
   withDatabase((database) => {
     if (database.prepare("SELECT 1 FROM users WHERE username = ?").get(account)) {
       throw new UserExistsError(`An account named ${account} exists already`);
