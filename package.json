@@ -20,7 +20,6 @@
     "ajv": "8.21.0",
     "ajv-formats": "3.0.1",
     "bcryptjs": "3.0.3",
-    "dotenv": "18.0.10",
     "hono": "5.0.7",
     "prompts": "2.4.2",
     "scanner.py": "3.7.0",

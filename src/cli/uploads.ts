@@ -1,8 +1,6 @@
-import dotenv from "dotenv";
+import "../platform/env.ts";
 import prompts from "prompts";
 import { defaultUploadsRoot, UploadStore, type ReplacedEntry } from "../uploads/store.ts";
-
-dotenv.config({ quiet: true });
 
 const usage = `Usage:
   pnpm uploads replaced                        list the replaced collection files that are kept

@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./platform/env.ts";
 
 import { serve } from "@hono/node-server";
 import pkg from "../package.json" with { type: "json" };
