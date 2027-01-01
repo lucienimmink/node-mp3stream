@@ -25,7 +25,6 @@
     "scanner.py": "3.7.0",
     "winston": "3.19.0",
     "winston-transport": "4.9.0",
-    "yaml": "2.9.1",
     "yauzl": "3.4.0"
   },
   "scripts": {
@@ -53,6 +52,7 @@
     "@redocly/cli": "2.99.0",
     "@types/node": "26.6.12",
     "@types/yauzl": "3.4.0",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "yaml": "2.9.1"
   }
 }

@@ -14,7 +14,7 @@ FROM --platform=$BUILDPLATFORM node:26.15.1-alpine AS packages
 ARG PNPM_VERSION
 RUN npm install --global pnpm@${PNPM_VERSION}
 WORKDIR /app
-COPY .npmrc pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY tools ./tools
 COPY --from=manifest /app/package.json ./
 RUN pnpm install --prod --frozen-lockfile --filter node-mp3stream
