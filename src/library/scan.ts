@@ -1,7 +1,9 @@
 import { execFile, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import createLogger from "../platform/logger.ts";
 import { publishSse } from "../platform/events.ts";
 import { skipArguments } from "./lookupServices.ts";
@@ -226,15 +228,8 @@ export function getLibraryScanProgress(): LibraryScanProgress {
 }
 
 async function checkPython(executable: string): Promise<void> {
-  const version = await new Promise<string>((resolve, reject) => {
-    execFile(executable, ["--version"], { encoding: "utf8" }, (error, stdout, stderr) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      resolve(stdout || stderr);
-    });
-  });
+  const { stdout, stderr } = await promisify(execFile)(executable, ["--version"], { encoding: "utf8" });
+  const version = stdout || stderr;
 
   if (!/^Python 3(?:\.|$)/.test(version.trim())) {
     throw new Error(`Python 3 is required; found: ${version.trim() || "unknown version"}`);
@@ -421,10 +416,7 @@ async function spawnScanner(current: Active, python: string, musicPath: string, 
     }
   });
 
-  await new Promise<void>((resolve, reject) => {
-    child.once("spawn", resolve);
-    child.once("error", reject);
-  });
+  await once(child, "spawn");
 
   sendProgress(getLibraryScanProgress());
   scheduleProgressPoll();

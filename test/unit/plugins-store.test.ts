@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   checkPluginZip,
   PluginConflictError,
@@ -161,7 +162,7 @@ test("an update keeps the enabled state and retires the old version later", with
 
   assert.ok(await store.resolveFile("lyrics", "1.1.0", "lyrics.js"));
   assert.ok(await store.resolveFile("lyrics", "1.0.0", "lyrics.js"), "the old version is served for a while");
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await sleep(150);
   assert.equal(existsSync(path.join(root, "lyrics", "1.0.0")), false);
   assert.equal(await store.resolveFile("lyrics", "1.0.0", "lyrics.js"), null);
 }));

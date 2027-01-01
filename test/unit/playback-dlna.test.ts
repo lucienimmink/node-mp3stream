@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setTimeout as sleep } from "node:timers/promises";
 import { DlnaRenderer, didlLite, formatUpnpTime, parseProtocolInfo, parseUpnpTime } from "../../src/playback/dlna.ts";
 import { PlaybackError } from "../../src/playback/errors.ts";
 import { normalizeMimeType, playsType } from "../../src/playback/renderer.ts";
@@ -204,7 +205,7 @@ test("a device that announces itself starts a round of discovery", async () => {
   const running = service.discover();
   announce();
   await running;
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await sleep(10);
   assert.equal(rounds, 4);
   service.stop();
   assert.equal(watching, false);

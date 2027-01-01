@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setTimeout as sleep } from "node:timers/promises";
 import { DlnaRenderer } from "../../src/playback/dlna.ts";
 import { PlaybackError } from "../../src/playback/errors.ts";
 import { PlaybackSession, type QueueItem } from "../../src/playback/session.ts";
@@ -41,7 +42,7 @@ async function setup(options: FakeDlnaOptions = {}) {
     const until = Date.now() + timeoutMs;
     while (!check()) {
       if (Date.now() > until) throw new Error(`timed out; events: ${events.map((e) => e.event).join(", ")}`);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
   };
   return { fake, session, events, revoked, waitFor };

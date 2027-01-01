@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 /** The details the server reads and writes, by the names of `UploadMetadata`. */
 export const TAG_FIELDS = [
@@ -37,33 +37,35 @@ export interface FileTags {
 /** The types whose tags the server writes: the ones the scanner reads. */
 export const WRITABLE_TAG_TYPES = ["mp3", "flac", "m4a", "ogg"] as const;
 
-const script = fileURLToPath(new URL("./tags.py", import.meta.url));
+const script = path.join(import.meta.dirname, "tags.py");
 
 const python = () =>
   process.env.PYTHON_EXECUTABLE || (process.platform === "win32" ? "python" : "python3");
 
 export class TagError extends Error {}
 
-const run = (args: string[], input?: string) =>
-  new Promise<FileTags>((resolve, reject) => {
-    const child = execFile(
-      python(),
-      [script, ...args],
-      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024, timeout: 60_000 },
-      (error, stdout) => {
-        let parsed: (FileTags & { error?: string }) | undefined;
-        try {
-          parsed = JSON.parse(stdout) as FileTags & { error?: string };
-        } catch {
-          parsed = undefined;
-        }
-        if (parsed?.error) return reject(new TagError(parsed.error));
-        if (error || !parsed) return reject(new TagError(error?.message ?? "The tags could not be read"));
-        resolve(parsed);
-      }
-    );
-    if (input !== undefined) child.stdin?.end(input);
+const run = async (args: string[], input?: string): Promise<FileTags> => {
+  const running = promisify(execFile)(python(), [script, ...args], {
+    encoding: "utf8",
+    maxBuffer: 4 * 1024 * 1024,
+    timeout: 60_000,
   });
+  if (input !== undefined) running.child.stdin?.end(input);
+  // when it fails, what it wrote says why
+  const { stdout, message } = await running.then(
+    ({ stdout }) => ({ stdout, message: undefined }),
+    (error: Error & { stdout?: string }) => ({ stdout: error.stdout ?? "", message: error.message })
+  );
+  let parsed: (FileTags & { error?: string }) | undefined;
+  try {
+    parsed = JSON.parse(stdout) as FileTags & { error?: string };
+  } catch {
+    parsed = undefined;
+  }
+  if (parsed?.error) throw new TagError(parsed.error);
+  if (message !== undefined || !parsed) throw new TagError(message ?? "The tags could not be read");
+  return parsed;
+};
 
 /** The tags of a file, as the library scanner will read them. */
 export const readTags = (file: string) => run(["read", path.resolve(file)]);

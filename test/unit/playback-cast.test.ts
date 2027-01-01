@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { CastRenderer } from "../../src/playback/cast.ts";
 import { decodeMessage, encodeMessage, MessageReader, NAMESPACE } from "../../src/playback/castv2.ts";
 import { PlaybackError } from "../../src/playback/errors.ts";
@@ -155,7 +156,7 @@ test("the player closed on the TV starts again on the next load", async (t) => {
   });
   await renderer.load(media());
   fake.closeApp();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await sleep(50);
   assert.equal((await renderer.status()).transport, "idle");
   await renderer.load(media("Bleak"));
   assert.equal(fake.received.filter((message) => message.type === "LAUNCH").length, 2);
@@ -200,7 +201,7 @@ test("a session plays on a Cast device to the end, and the next track after", as
     const until = Date.now() + 5000;
     while (!check()) {
       if (Date.now() > until) throw new Error(`timed out; events: ${events.map((e) => `${e.event}:${e.data.transport ?? e.data.trackId ?? ""}`).join(", ")}`);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
   };
   await session.load({ ...item("a"), next: [item("b")] });
@@ -255,7 +256,7 @@ test("the chosen receiver app plays, and gets the next track and the cue sheet's
   await renderer.setNext({ title: "Harvest" });
   await renderer.setNext(undefined);
   const own = () => fake.received.filter((message) => message.namespace === NAMESPACE.jsmusicdb).map((message) => message.payload);
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await sleep(50);
   assert.deepEqual(own(), [{ type: "debug" }, { type: "next", next: { title: "Harvest" } }, { type: "next" }]);
 });
 

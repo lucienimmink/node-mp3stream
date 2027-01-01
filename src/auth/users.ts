@@ -57,12 +57,8 @@ function migrate(database: DatabaseSync): void {
 }
 
 function withDatabase<T>(work: (database: DatabaseSync) => T): T {
-  const database = openDatabase();
-  try {
-    return work(database);
-  } finally {
-    database.close();
-  }
+  using database = openDatabase();
+  return work(database);
 }
 
 /** Runs the users table migration. Called at startup so the column exists before the first request. */

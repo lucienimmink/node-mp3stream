@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   getLibraryScanProgress,
   resumeLibraryScan,
@@ -71,7 +72,7 @@ test("library scan starts the scanner and updates progress", async () => {
 
     const deadline = Date.now() + 3000;
     while (getLibraryScanProgress().status !== "ready" && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
 
     assert.deepEqual(getLibraryScanProgress(), {
@@ -111,7 +112,7 @@ test("a folder scan names its folders, and scans asked for meanwhile wait and jo
   const until = async (check: () => boolean) => {
     const deadline = Date.now() + 3000;
     while (!check() && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
     assert.ok(check());
   };
@@ -173,7 +174,7 @@ test("a scan that a restart stopped is finished at startup", async () => {
   const until = async (check: () => boolean) => {
     const deadline = Date.now() + 10_000;
     while (!check() && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
     assert.ok(check());
   };
@@ -266,7 +267,7 @@ function drivenSetup(options: Partial<ScanRuntime> = {}) {
   const until = async (check: () => boolean, message?: string) => {
     const deadline = Date.now() + 5000;
     while (!check() && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
     assert.ok(check(), message);
   };
@@ -278,7 +279,7 @@ function drivenSetup(options: Partial<ScanRuntime> = {}) {
     // end whatever still runs, so the next test starts with an idle queue
     for (let i = 0; i < 20 && getLibraryScanProgress().status !== "ready" && getLibraryScanProgress().status !== "error"; i++) {
       runs.at(-1)?.send("exit 0");
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await sleep(50);
     }
     if (previousMusicPath === undefined) delete process.env.MUSICPATH;
     else process.env.MUSICPATH = previousMusicPath;
@@ -370,7 +371,7 @@ test("a lookup tells what it does, as the scanner writes it", async () => {
     runs[0]!.send(`lookup ${JSON.stringify({ step: "guessing", done: 1, total: 2, found: 0 })}`);
     await until(() => getLibraryScanProgress().lookup === undefined);
     runs[0]!.send("lookup not json");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await sleep(100);
     assert.equal(getLibraryScanProgress().lookup, undefined);
 
     runs[0]!.send("exit 0");
@@ -431,7 +432,7 @@ test("lookups share the queue with scans", async () => {
     assert.deepEqual(outstanding(), {});
     runs[3]!.send("exit 0");
     await until(() => getLibraryScanProgress().status === "ready");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await sleep(100);
     assert.equal(runs.length, 4);
 
     // a waiting scan of the library makes a waiting lookup unnecessary
@@ -445,7 +446,7 @@ test("lookups share the queue with scans", async () => {
     // and no lookup follows it: the scan did its own
     runs[5]!.send("exit 0");
     await until(() => getLibraryScanProgress().status === "ready");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await sleep(100);
     assert.deepEqual(args().slice(4), [["--only", "Opeth/Deliverance"], []]);
   } finally {
     await cleanup();
@@ -499,7 +500,7 @@ test("a scan the lock blocks for too long is an error", async () => {
     await startLibraryScan(runtime);
     runs[0]!.send("exit 75");
     await until(() => getLibraryScanProgress().status === "error");
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await sleep(150);
     assert.equal(runs.length, 1);
     assert.equal(outstanding(), undefined);
   } finally {

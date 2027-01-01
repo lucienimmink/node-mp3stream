@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const root = mkdtempSync(path.join(os.tmpdir(), "mp3stream-client-"));
 mkdirSync(path.join(root, "Opeth"), { recursive: true });
@@ -140,7 +141,7 @@ test("positions are in the track, also for a track of a cue sheet", async () => 
   assert.deepEqual(commands[0]?.segment, { startMs: 100_000, endMs: 160_000 });
   assert.equal(commands[0]?.positionMs, 2000);
   assert.deepEqual([commands[1]?.type, commands[1]?.positionMs], ["seek", 30_000]);
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await sleep(50);
   const state = session.state();
   assert.ok((state.positionMs ?? 0) >= 30_000 && (state.positionMs ?? 0) < 31_000, String(state.positionMs));
   service.stop();
@@ -155,7 +156,7 @@ test("tells how far a DAC player has loaded the track, also while it is paused",
   const until = async (event: string, bufferedMs: number) => {
     for (let i = 0; i < 100; i++) {
       if (events.some((each) => each.event === event && each.data.bufferedMs === bufferedMs)) return;
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
     assert.fail(`no ${event} with ${bufferedMs}`);
   };
@@ -168,7 +169,7 @@ test("tells how far a DAC player has loaded the track, also while it is paused",
   await until("playback.state", 60_000);
   // the next track has loaded nothing until the player says so
   report({ trackId: "t2", positionMs: 0 });
-  for (let i = 0; i < 100 && session.state().trackId !== "t2"; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  for (let i = 0; i < 100 && session.state().trackId !== "t2"; i++) await sleep(10);
   assert.equal(session.state().trackId, "t2");
   assert.equal(session.state().bufferedMs, undefined);
   service.stop();
@@ -195,10 +196,10 @@ test("when the track ends, the window gets the next one", async () => {
   await register(service);
   await service.session(TARGET, "anna").load({ ...track("01 The Leper Affinity.flac", "t1"), next: [track("02 Bleak.flac", "t2")] });
   service.reportClient("anna", CLIENT, { state: { transport: "playing", positionMs: 58_500, durationMs: 60_000 } });
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await sleep(60);
   window.transport = "stopped";
   service.reportClient("anna", CLIENT, { state: { transport: "stopped", positionMs: 59_000, durationMs: 60_000 } });
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await sleep(80);
   assert.deepEqual(commands.map((command) => [command.type, command.trackId]), [["load", "t1"], ["load", "t2"]]);
   assert.ok(events.some((event) => event.event === "playback.ended" && event.data.trackId === "t1"));
   assert.equal(service.knownSession(TARGET, "anna").log()[0]?.trackId, "t1");
@@ -210,7 +211,7 @@ test("taking over ends the session, logs what played and says why", async () => 
   await register(service);
   const session = service.session(TARGET, "anna");
   await session.load(track("01 The Leper Affinity.flac", "t1"));
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await sleep(60);
   service.reportClient("anna", CLIENT, { error: { code: "TAKEN_OVER", message: "Taken over" }, state: { transport: "playing", positionMs: 3000 } });
   const last = events.filter((event) => event.event === "playback.state").at(-1);
   assert.deepEqual(last?.data, { transport: "stopped", reason: "TAKEN_OVER" });
@@ -224,14 +225,14 @@ test("a window goes some time after its stream closed, unless it comes back", as
   await register(service);
   streams.open = false;
   service.clientStreamClosed("anna", CLIENT);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await sleep(20);
   streams.open = true;
   service.clientStreamOpened("anna", CLIENT);
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await sleep(60);
   assert.equal(service.list("anna").length, 1);
   streams.open = false;
   service.clientStreamClosed("anna", CLIENT);
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await sleep(60);
   assert.deepEqual(service.list("anna"), []);
   assert.deepEqual(events.at(-1), { event: "playback.target-removed", data: { targetId: TARGET }, targetId: TARGET, account: "anna" });
   service.stop();
@@ -273,7 +274,7 @@ test("the whole playlist goes to the window, and so do changes to what follows",
   await session.load({ ...track("01 The Leper Affinity.flac", "t1"), next: [track("02 Bleak.flac", "t2")], playlist });
   assert.deepEqual(commands[0]?.playlist, playlist);
   session.setNext([], { trackIds: ["t0", "t1"], index: 1 });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await sleep(20);
   assert.equal(commands[1]?.type, "next");
   assert.deepEqual(commands[1]?.next, []);
   assert.deepEqual(commands[1]?.playlist, { trackIds: ["t0", "t1"], index: 1 });
@@ -285,9 +286,9 @@ test("a window that moved on by itself is followed, without loading the track ag
   await register(service);
   const session = service.session(TARGET, "anna");
   await session.load({ ...track("01 The Leper Affinity.flac", "t1"), next: [track("02 Bleak.flac", "t2")] });
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await sleep(60);
   service.reportClient("anna", CLIENT, { state: { transport: "playing", trackId: "t2", positionMs: 300, durationMs: 60_000 } });
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await sleep(80);
   assert.deepEqual(commands.map((command) => command.type), ["load"]);
   assert.ok(events.some((event) => event.event === "playback.ended" && event.data.trackId === "t1"));
   assert.equal(session.log()[0]?.trackId, "t1");
@@ -297,7 +298,7 @@ test("a window that moved on by itself is followed, without loading the track ag
   assert.ok((state.positionMs ?? 0) >= 300 && (state.positionMs ?? 0) < 1000, String(state.positionMs));
   // a track it doesn't know is no reason to follow
   service.reportClient("anna", CLIENT, { state: { transport: "playing", trackId: "elsewhere", positionMs: 0 } });
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await sleep(60);
   assert.equal(session.state().trackId, "t2");
   service.stop();
 });
@@ -453,12 +454,12 @@ test("a target gets its sound with the load, when it changes, and with the next 
   assert.deepEqual(commands.map(({ type, sound }) => [type, sound]), [["load", loud], ["sound", soft]]);
   assert.equal(commands[1]?.from, "Android phone");
 
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await sleep(60);
   window.transport = "stopped";
   service.reportClient("anna", CLIENT, { state: { transport: "playing", positionMs: 59_000, durationMs: 60_000 } });
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await sleep(60);
   service.reportClient("anna", CLIENT, { state: { transport: "stopped", positionMs: 59_900, durationMs: 60_000 } });
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await sleep(100);
   assert.deepEqual([commands[2]?.type, commands[2]?.trackId, commands[2]?.sound], ["load", "t2", soft]);
 
   // another app that sends none: what the last one had is gone
@@ -513,10 +514,10 @@ test("following leaves a session of Play on alone", async () => {
   await register(service);
   const session = service.session(TARGET, "anna");
   await session.load(track("01 The Leper Affinity.flac", "t1"));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await sleep(50);
   service.publishNowPlaying("anna", CLIENT, { ...playing, transport: "paused", queue });
   await service.remote(TARGET, "anna", { type: "pause" });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await sleep(50);
   // the answer said paused, on another track: not the session's state
   assert.equal(session.state().transport, "playing");
   assert.equal(session.state().trackId, "t1");
@@ -524,7 +525,6 @@ test("following leaves a session of Play on alone", async () => {
   service.stop();
 });
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A window plays, and the server restarts: a new service, that knows only what is in the file. */
 async function restarted(name: string, options: Parameters<typeof setup>[0] = {}) {

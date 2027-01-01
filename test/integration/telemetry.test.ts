@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
 
 // The real server in a process of its own, sending to a collector that only remembers.
 
@@ -237,7 +238,7 @@ test("a request, its audio and its log lines end up in the caller's trace", asyn
   if (process.platform === "win32") {
     const deadline = Date.now() + 20_000;
     while (!everythingArrived(mediaId) && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await sleep(50);
     }
   }
   const stopped = once(server, "exit");

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { startFakeDlna, type FakeDlna } from "../helpers/fakeDlna.ts";
 
 const storeDirectory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-playback-api-"));
@@ -128,7 +129,7 @@ test("media loads on the renderer with a renderer URL, and the log records the p
   assert.equal((await state.json()).trackId, "t1");
 
   // a few polls see it playing before it stops
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  await sleep(250);
   const stop = await request(`/api/playback/targets/${target}/stop`, { method: "POST" });
   assert.equal(stop.status, 204);
 

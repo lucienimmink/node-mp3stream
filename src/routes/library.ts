@@ -67,8 +67,7 @@ libraryRoutes.get("/stream", bearerAuth, async (c) => {
   const response = streamSSE(c, async (stream) => {
     const unregister = registerSseClient(stream, account, clientId);
     if (clientId !== undefined && remotePlaybackEnabled()) getPlaybackService().clientStreamOpened(account, clientId);
-    let end = () => {};
-    const ended = new Promise<void>((resolve) => { end = resolve; });
+    const { promise: ended, resolve: end } = Promise.withResolvers<void>();
     stream.onAbort(() => end());
     const keepAlive = setInterval(() => {
       if (sessionsEnded(account, version)) return end();

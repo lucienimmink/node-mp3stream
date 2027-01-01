@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import {
   context,
   diag,
@@ -174,16 +175,14 @@ export async function stopTelemetry(): Promise<void> {
   if (!running) return;
   const providers = [running.server, running.client];
   running = undefined;
-  let timer: NodeJS.Timeout | undefined;
+  const sent = new AbortController();
   await Promise.race([
     Promise.allSettled(
       providers.flatMap(({ tracerProvider, loggerProvider }) => [tracerProvider.shutdown(), loggerProvider.shutdown()])
     ),
-    new Promise((resolve) => {
-      timer = setTimeout(resolve, shutdownTimeoutMs);
-    }),
+    setTimeout(shutdownTimeoutMs, undefined, { signal: sent.signal }),
   ]);
-  clearTimeout(timer);
+  sent.abort();
   trace.disable();
   logs.disable();
   propagation.disable();

@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, wr
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import pkg from "../../package.json" with { type: "json" };
 
 const refreshStoreDirectory = mkdtempSync(path.join(os.tmpdir(), "mp3stream-refresh-api-"));
@@ -350,7 +351,7 @@ test("a MusicBrainz lookup needs a token, and is accepted with one", async () =>
     });
     const deadline = Date.now() + 3000;
     while (libraryScan.getLibraryScanProgress().status !== "looking-up" && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
     assert.deepEqual(libraryScan.getLibraryScanProgress(), { progress: 10, status: "looking-up" });
 
@@ -364,7 +365,7 @@ test("a MusicBrainz lookup needs a token, and is accepted with one", async () =>
 
     finish();
     while (libraryScan.getLibraryScanProgress().status !== "ready" && Date.now() < deadline + 3000) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
     assert.equal(libraryScan.getLibraryScanProgress().status, "ready");
   } finally {
@@ -436,7 +437,7 @@ test("the lookup's web services are turned off and on, and scans skip those that
     assert.deepEqual(args, ["--skip", "musicbrainz", "--lookup-only"]);
     const deadline = Date.now() + 3000;
     while (libraryScan.getLibraryScanProgress().status === "looking-up" && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await sleep(10);
     }
   } finally {
     for (const [name, value] of Object.entries(previous)) {
