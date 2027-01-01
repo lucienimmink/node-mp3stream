@@ -38,6 +38,7 @@ Docker image already includes them.
 - [How the code is laid out](#how-the-code-is-laid-out)
 - [The API](#the-api)
 - [Documentation](#documentation)
+- [Breaking changes](#breaking-changes)
 - [Credits](#credits)
 
 Only want to run the server? The [install guide](https://www.jsmusicdb.com/install/)
@@ -123,6 +124,43 @@ collection with `POST /rescan`.
 | [Uploads](docs/UPLOADS.md)                                                | How files get into the collection, and where replaced ones go      |
 | [Plugins](docs/PLUGINS.md)                                                | Installing plugins, and what a plugin may hold                     |
 | [Logs and telemetry](docs/TELEMETRY.md)                                   | Log files, and OpenTelemetry                                       |
+
+## Breaking changes
+
+What to change yourself when you update from an earlier version. Versions that
+are not listed need nothing.
+
+### 9.0.0
+
+- The collection, `/data/node-music.v2.json`, is only for signed-in accounts:
+  without an access token the answer is a 401. JSMusicDB sends the token from
+  5.14.1 on, so update the app too. Your own scripts have to send it as well.
+  See [The collection and its art](docs/COLLECTION.md).
+
+### 8.1.1
+
+- The server no longer does HTTPS itself: `USESSL`, `SSLKEY` and `SSLCERT` do
+  nothing any more. Put a reverse proxy in front of it; see [HTTPS](docs/HTTPS.md).
+- The server starts from `src/server.ts` and no longer from `src/app.ts`. Only
+  matters if you start it without `pnpm start` or the Docker image.
+
+### 7.0.0
+
+- The collection is `node-music.v2.json`, in a new format, and no longer
+  `node-music.json`. Versions of JSMusicDB that only know the old file show
+  "music data file not found": update the app.
+- The first scan reads every file again, so it takes longer than usual.
+
+### 6.0.0
+
+- Everyone has to sign in again. Access tokens expire after 24 hours and are
+  sent as a Bearer token, never in a URL.
+- For apps and scripts that use the API: `/listen` is gone, and audio now goes
+  through `POST /api/media`. `/rescan` is a `POST` and no longer a `GET`, and
+  `/login` a `GET` and no longer a `POST`.
+- The first start no longer asks for settings and an account. Put the settings
+  in `.env`, and add accounts with `pnpm users add <name>`.
+- The project uses pnpm and no longer npm.
 
 ## Credits
 
