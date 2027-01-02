@@ -2266,6 +2266,18 @@ export interface components {
              *     ]
              */
             permissions?: string[];
+            /**
+             * @description The plugins this one needs, by `id`, each with a semver range of
+             *     the versions it works with. JSMusicDB loads them first, and does
+             *     not load this plugin without them. The server does not check
+             *     that they are installed, so plugins can be uploaded in any order.
+             * @example {
+             *       "lastfm": "^1.0"
+             *     }
+             */
+            requires?: {
+                [key: string]: string;
+            };
             contributes?: components["schemas"]["PluginContributions"];
         };
         PluginPageContribution: {

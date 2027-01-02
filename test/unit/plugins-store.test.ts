@@ -113,6 +113,17 @@ test("an invalid manifest is rejected with all of its problems", async () => {
   assert.ok(problems.length >= 4);
 });
 
+test("a plugin may require other plugins, each with a range", async () => {
+  const zip = (requires: unknown) => buildZip([
+    { name: "plugin.json", data: manifest({ requires }) },
+    { name: "lyrics.js", data: "" },
+  ]);
+  assert.deepEqual((await checkPluginZip(zip({ lastfm: "^1.0" }))).manifest.requires, { lastfm: "^1.0" });
+  assert.ok((await problemsOf(zip({ "Not Valid": "^1.0" }))).length);
+  assert.ok((await problemsOf(zip({ lastfm: 1 }))).length);
+  assert.ok((await problemsOf(zip(["lastfm"]))).length);
+});
+
 test("a setting of an unknown type is reported once, not for every kind of setting", async () => {
   const problems = await problemsOf(buildZip([
     { name: "plugin.json", data: manifest({ contributes: { settings: [{ type: "colour", key: "tint", title: "Tint" }] } }) },

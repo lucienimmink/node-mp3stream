@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "node-mp3stream API",
-    "version": "9.1.0",
+    "version": "9.2.0",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -4752,6 +4752,22 @@
               "playback:read",
               "network:host"
             ]
+          },
+          "requires": {
+            "type": "object",
+            "maxProperties": 16,
+            "description": "The plugins this one needs, by `id`, each with a semver range of\nthe versions it works with. JSMusicDB loads them first, and does\nnot load this plugin without them. The server does not check\nthat they are installed, so plugins can be uploaded in any order.\n",
+            "propertyNames": {
+              "$ref": "#/components/schemas/PluginIdentifier"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "example": {
+              "lastfm": "^1.0"
+            }
           },
           "contributes": {
             "$ref": "#/components/schemas/PluginContributions"
